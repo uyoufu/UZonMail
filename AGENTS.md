@@ -25,9 +25,9 @@
 
 | 目录            | 说明                        | AGENTS.md 文件            | codegraph |
 | --------------- | --------------------------- | ------------------------- | --------- |
-| src/api         | API 层                      | src/api/AGENTS.md         | 存在      |
-| src/web         | 前端 web 应用               | src/web/AGENTS.md         | 存在      |
-| src/win-desktop | Windows 端对 web 应用的封装 | src/win-desktop/AGENTS.md | 存在      |
+| src/api         | API 层                      | src/api/AGENTS.md         | 有        |
+| src/web         | 前端 web 应用               | src/web/AGENTS.md         | 有        |
+| src/win-desktop | Windows 端对 web 应用的封装 | src/win-desktop/AGENTS.md | 有        |
 
 ## 编码要求
 
