@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot 'UzonMail.Debug.Runtime.psm1') -Force
 
 function Get-DebugProjects {
     <# .SYNOPSIS
@@ -88,9 +89,9 @@ function Invoke-DebugBuild {
 
 function Start-DebugBackend {
     <# .SYNOPSIS
-    验证环境、停止旧实例并完成 Debug 编译，使用 Server 配置前台运行宿主。
+    验证环境、停止旧实例并完成 Debug 编译，使用 Server 配置后台运行宿主并等待健康。
     #>
-    param([Parameter(Mandatory)][string]$RepositoryRoot)
+    param([Parameter(Mandatory)][string]$RepositoryRoot, [ValidateRange(1, 3600)][int]$StartupTimeoutSeconds = 120)
     if (-not $IsWindows) { throw '后端调试脚本仅支持 Windows。' }
     Get-Command dotnet -ErrorAction Stop | Out-Null
     $sdkVersions = & dotnet --list-sdks
@@ -102,9 +103,7 @@ function Start-DebugBackend {
     try {
         Stop-DebugBackend $serviceRoot
         foreach ($project in $projects) { Invoke-DebugBuild $project }
-        Write-Host '[BACKEND_STARTING] 编译完成，启动 Server 调试服务；Ctrl+C 结束。' -ForegroundColor Green
-        & dotnet run --project $projects[-1] --configuration Debug --no-build --no-restore --launch-profile Server
-        if ($LASTEXITCODE -ne 0) { throw "后端退出（退出码 $LASTEXITCODE）。" }
+        Start-DebugRuntime -RepositoryRoot $RepositoryRoot -ProjectPath $projects[-1] -StartupTimeoutSeconds $StartupTimeoutSeconds
     }
     finally { Pop-Location }
 }
