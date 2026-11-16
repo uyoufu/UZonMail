@@ -12,7 +12,7 @@
 
 | 脚本 | 作用 | 用法 |
 | --- | --- | --- |
-| `start-debug-backend.ps1` | 停止当前仓库旧后端，按插件、数据库、宿主顺序编译并后台启动 Debug / Server 服务，健康后返回 | `pwsh -NoProfile -File ./scripts/start-debug-backend.ps1` |
+| `debug-backend.ps1` | 启动、停止或刷新当前仓库的 Debug / Server 后端服务 | `pwsh -NoProfile -File ./scripts/debug-backend.ps1 refresh` |
 | `build.ps1` | 构建桌面端、服务端安装包和 Docker 镜像 | `pwsh -File ./scripts/build.ps1 -Target All` |
 | `publish.ps1` | 更新版本、构建并上传产物、发布版本文档和 Git 标签 | `pwsh -File ./scripts/publish.ps1 [vX.Y.Z]` |
 | `new-version-doc.ps1` | 基于上一版本后的 Git 提交生成中英文版本说明，并发布文档分支 | `pwsh -File ./scripts/new-version-doc.ps1 -Version X.Y.Z` |
@@ -38,6 +38,12 @@
 
 ## 后端调试
 
-启动脚本仅支持 Windows，要求 PowerShell 7 和 .NET 10 SDK，可从任意目录调用。启动前停止本仓库旧实例，按插件、数据库、宿主顺序编译，单项目超时 10 分钟。默认后台启动 Server 配置，等待 GET /api/v1/health 返回 200 Healthy 后退出并保留后端；可通过 -StartupTimeoutSeconds 调整默认 120 秒的启动等待。健康表示宿主及启动初始化完成，不持续探测外部依赖。
+脚本仅支持 Windows，要求 PowerShell 7，可从任意目录调用。操作参数支持 `start`、`stop`、`refresh`，省略时默认为 `start`；也可使用 `-Action` 指定。
+
+- `start`：仅使用已有 Debug 编译产物启动服务，不编译。当前仓库已有服务时报告 PID 并返回，不重复启动、不重新检查健康；缺少产物时启动失败，提示执行 `refresh`。
+- `stop`：停止本仓库的服务及其直接托管的 `dotnet run` 进程，无运行实例时正常返回，不要求 .NET SDK。
+- `refresh`：更新服务。先验证环境和项目，再停止本仓库旧实例，按插件、数据库、宿主顺序编译，最后启动；未运行时也会编译后启动。单项目编译超时 10 分钟；停止失败不编译，编译失败不启动，不自动恢复旧服务。
+
+`start` 和 `refresh` 要求 .NET 10 SDK。新启动的服务后台运行 Server 配置，等待 GET /api/v1/health 返回 200 Healthy 后退出并保留后端；可通过 `-StartupTimeoutSeconds` 调整默认 120 秒的启动等待。健康表示宿主及启动初始化完成，不持续探测外部依赖。后端代码有修改时统一使用 `refresh`。
 
 [BACKEND_READY] 输出启动进程 PID、服务 PID、真实健康地址及 stdout/stderr 日志路径。日志保存在已忽略的 build/debug-backend 目录。启动失败或就绪前取消只清理本次进程树，保留日志；就绪后不会自动关闭。E2E 可直接调用脚本，不需额外套后台进程。
