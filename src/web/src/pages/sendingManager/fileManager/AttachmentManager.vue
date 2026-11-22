@@ -1,32 +1,39 @@
 <template>
-  <div ref="dropZoneRef" class="full-height full-width row no-wrap">
-    <FileCategoryTree class="q-mr-sm" v-show="!isCollapseCategoryTree" @change="onCategoryChange" />
-
-    <q-table ref="fileTableRef" class="col full-height" :rows="rows" :columns="columns" row-key="id"
-      selection="multiple" v-model:selected="selectedRows" v-model:pagination="pagination" virtual-scroll dense
-      :loading="loading" :filter="filter" binary-state-sort @request="onTableRequest">
-      <template #top-left>
-        <CreateBtn :label="t('fileManager.upload')" icon="upload" :tooltip="t('fileManager.upload')"
-          @click="openFileDialog" />
+  <div ref="dropZoneRef" class="full-height full-width">
+    <q-splitter v-model="categoryPaneWidth" unit="px" :limits="categoryPaneLimits" class="full-height"
+      :disable="isCollapseCategoryTree" :before-class="{ hidden: isCollapseCategoryTree }"
+      :separator-class="{ hidden: isCollapseCategoryTree }">
+      <template #before>
+        <FileCategoryTree class="full-height" @change="onCategoryChange" />
       </template>
 
-      <template #top-right>
-        <SearchInput v-model="filter" />
+      <template #after>
+        <q-table ref="fileTableRef" class="full-height q-ml-sm" :rows="rows" :columns="columns" row-key="id"
+          selection="multiple" v-model:selected="selectedRows" v-model:pagination="pagination" virtual-scroll dense
+          :loading="loading" :filter="filter" binary-state-sort @request="onTableRequest">
+          <template #top-left>
+            <CreateBtn :label="t('fileManager.upload')" icon="upload" :tooltip="t('fileManager.upload')"
+              @click="openFileDialog" />
+          </template>
+          <template #top-right>
+            <SearchInput v-model="filter" />
+          </template>
+          <template #body-cell-index="props">
+            <QTableIndex :props="props" />
+            <ContextMenu v-model:selected-values="selectedRows" :items="attachmentContextMenuItems"
+              :value="props.row" />
+          </template>
+        </q-table>
+        <CollapseLeft v-model="isCollapseCategoryTree" :style="collapseStyleRef" />
       </template>
-      <template #body-cell-index="props">
-        <QTableIndex :props="props" />
-        <ContextMenu v-model:selected-values="selectedRows" :items="attachmentContextMenuItems" :value="props.row" />
-      </template>
-    </q-table>
-
-    <CollapseLeft v-model="isCollapseCategoryTree" :style="collapseStyleRef" />
+    </q-splitter>
   </div>
 </template>
 
 <script lang="ts" setup>
 import { format, QTable, type QTableColumn } from 'quasar'
 import { useI18n } from 'vue-i18n'
-import { useDropZone, useFileDialog } from '@vueuse/core'
+import { useDropZone, useElementSize, useFileDialog } from '@vueuse/core'
 import FileCategoryTree from './FileCategoryTree.vue'
 import SearchInput from 'src/components/searchInput/SearchInput.vue'
 import ContextMenu from 'src/components/contextMenu/ContextMenu.vue'
@@ -49,6 +56,13 @@ const selectedCategoryId = ref<number>()
 const fileTableRef = ref<InstanceType<typeof QTable>>()
 const { CollapseLeft, collapseStyleRef, isCollapseGroupList: isCollapseCategoryTree } = useTableCollapseLeft(fileTableRef)
 const { indexColumn, QTableIndex } = useQTableIndex()
+const dropZoneRef = ref<HTMLElement>()
+const { width: managerWidth } = useElementSize(dropZoneRef)
+const categoryPaneWidth = ref(216)
+const categoryPaneLimits = computed(() => {
+  const maxWidth = managerWidth.value > 0 ? Math.min(360, Math.floor(managerWidth.value * 0.6)) : 360
+  return [Math.min(176, maxWidth), maxWidth]
+})
 
 const columns = computed<QTableColumn[]>(() => [
   indexColumn,
@@ -98,7 +112,6 @@ async function uploadFiles(files: File[]) {
   refreshTable()
 }
 
-const dropZoneRef = ref<HTMLElement>()
 useDropZone(dropZoneRef, {
   onDrop: files => {
     if (files) void uploadFiles(files)

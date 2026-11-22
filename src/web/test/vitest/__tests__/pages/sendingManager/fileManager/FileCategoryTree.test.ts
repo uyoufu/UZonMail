@@ -2,7 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent, h, onMounted, ref, type PropType } from 'vue'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IFileCategory } from 'src/api/fileCategory'
+import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import FileCategoryTree from 'src/pages/sendingManager/fileManager/FileCategoryTree.vue'
+import { showDialog } from 'src/utils/dialog'
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -60,6 +62,22 @@ describe('FileCategoryTree', () => {
 
   afterAll(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('uses the theme primary color on the button that opens the category dialog', async () => {
+    vi.mocked(showDialog).mockResolvedValue({ ok: false, data: {} })
+    const wrapper = mount(FileCategoryTree, {
+      global: {
+        components: { CommonBtn },
+        stubs: { AsyncTooltip: true, DraggableTree: true }
+      }
+    })
+
+    const createButton = wrapper.get('button[aria-label="fileManager.createCategory"]')
+    expect(createButton.classes()).toContain('text-primary')
+    await createButton.trigger('click')
+    expect(showDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'fileManager.createCategory' }))
+    wrapper.unmount()
   })
 
   it('uses name as the only node display field', async () => {
