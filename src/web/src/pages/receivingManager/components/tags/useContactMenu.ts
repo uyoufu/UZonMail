@@ -1,0 +1,17 @@
+import type { IContextMenuItem } from 'src/components/contextMenu/types'
+import type { IMailContact } from 'src/api/mailConversation'
+import { t } from 'src/i18n/helpers'
+import { showComponentDialog } from 'src/utils/dialog'
+import TagManagerDialog from '../TagManagerDialog.vue'
+
+export function useContactMenu(onSaved: () => void) {
+  return computed<IContextMenuItem<IMailContact>[]>(() => [{
+    name: 'manageTags',
+    icon: 'label',
+    label: t('pages.receivingManagement.tags'),
+    onClick: async (contact) => {
+      const result = await showComponentDialog(TagManagerDialog, { contact })
+      if (result.ok) onSaved()
+    }
+  }])
+}

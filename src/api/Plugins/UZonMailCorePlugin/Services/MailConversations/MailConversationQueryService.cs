@@ -21,10 +21,8 @@ public sealed class MailConversationQueryService(
     IImapMessageContentService messageContentService
 ) : IScopedService
 {
-    private static readonly Regex IpAddressPattern = new(
-        @"(?<![0-9A-Fa-f:.])(?<ip>[0-9A-Fa-f:.]+)(?![0-9A-Fa-f:.])",
-        RegexOptions.Compiled
-    );
+    private static readonly Regex IpAddressPattern =
+        new(@"(?<![0-9A-Fa-f:.])(?<ip>[0-9A-Fa-f:.]+)(?![0-9A-Fa-f:.])", RegexOptions.Compiled);
 
     public async Task<List<MailConversationListItemDto>> GetConversationsAsync(
         long userId,
@@ -35,11 +33,16 @@ public sealed class MailConversationQueryService(
         DateTime? beforeAtUtc,
         long? beforeId,
         int limit,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        long? conversationId = null
     )
     {
         limit = Math.Clamp(limit, 1, 100);
-        var query = db.MailConversations.AsNoTracking().Where(x => x.UserId == userId);
+        var query = db
+            .MailConversations.AsNoTracking()
+            .Where(x => x.UserId == userId && x.Messages.Any(m => !m.IsHidden));
+        if (conversationId is > 0)
+            query = query.Where(x => x.Id == conversationId);
         if (emailAccountId is > 0)
             query = query.Where(x => x.EmailAccountId == emailAccountId);
         if (tagId is > 0)
@@ -50,14 +53,16 @@ public sealed class MailConversationQueryService(
             query = query.Where(x => x.UnreadCount > 0);
         if (!string.IsNullOrWhiteSpace(filter))
         {
-            var normalizedFilter = filter.Trim();
+            var normalizedFilter = filter.Trim().ToLowerInvariant();
             query = query.Where(x =>
-                (x.DisplayTitle != null && x.DisplayTitle.Contains(normalizedFilter))
+                (x.DisplayTitle != null && x.DisplayTitle.ToLower().Contains(normalizedFilter))
+                || x.EmailAccount.Email.ToLower().Contains(normalizedFilter)
                 || x.Participants.Any(p =>
-                    p.MailContact.Email.Contains(normalizedFilter)
+                    p.MailContact.Tags.Any(t => t.MailTag.NormalizedName.Contains(normalizedFilter))
+                    || p.MailContact.NormalizedEmail.Contains(normalizedFilter)
                     || (
                         p.MailContact.DisplayName != null
-                        && p.MailContact.DisplayName.Contains(normalizedFilter)
+                        && p.MailContact.DisplayName.ToLower().Contains(normalizedFilter)
                     )
                 )
             );
@@ -98,7 +103,7 @@ public sealed class MailConversationQueryService(
         limit = Math.Clamp(limit, 1, 100);
         var query = db
             .MailConversationMessages.AsNoTracking()
-            .Where(x => x.MailConversationId == conversationId);
+            .Where(x => x.MailConversationId == conversationId && !x.IsHidden);
         if (beforeAtUtc is not null)
         {
             var cursorId = beforeId ?? long.MaxValue;
@@ -134,18 +139,22 @@ public sealed class MailConversationQueryService(
 
         var previousMessage = currentMessage.ReplyToConversationMessageId is > 0
             ? await IncludeMessageDetails(
-                    db.MailConversationMessages.AsNoTracking().Where(x =>
-                        x.Id == currentMessage.ReplyToConversationMessageId
-                        && x.MailConversationId == currentMessage.MailConversationId
-                    )
+                    db.MailConversationMessages.AsNoTracking()
+                        .Where(x =>
+                            !x.IsHidden
+                            && x.Id == currentMessage.ReplyToConversationMessageId
+                            && x.MailConversationId == currentMessage.MailConversationId
+                        )
                 )
                 .FirstOrDefaultAsync(cancellationToken)
             : null;
         var nextMessages = await IncludeMessageDetails(
-                db.MailConversationMessages.AsNoTracking().Where(x =>
-                    x.MailConversationId == currentMessage.MailConversationId
-                    && x.ReplyToConversationMessageId == currentMessage.Id
-                )
+                db.MailConversationMessages.AsNoTracking()
+                    .Where(x =>
+                        x.MailConversationId == currentMessage.MailConversationId
+                        && !x.IsHidden
+                        && x.ReplyToConversationMessageId == currentMessage.Id
+                    )
             )
             .OrderBy(x => x.OccurredAtUtc)
             .ThenBy(x => x.Id)
@@ -153,8 +162,9 @@ public sealed class MailConversationQueryService(
         var neighborMessages = previousMessage is null
             ? nextMessages
             : new[] { previousMessage }.Concat(nextMessages).ToList();
-        var neighborsById = (await ToMessageDtosAsync(neighborMessages, cancellationToken))
-            .ToDictionary(x => x.Id);
+        var neighborsById = (
+            await ToMessageDtosAsync(neighborMessages, cancellationToken)
+        ).ToDictionary(x => x.Id);
         return new MailThreadNeighborsDto(
             previousMessage is null ? null : neighborsById[previousMessage.Id],
             nextMessages.Select(x => neighborsById[x.Id]).ToList()
@@ -224,9 +234,7 @@ public sealed class MailConversationQueryService(
                     .OrderBy(x => x.Position)
                     .Select(x => x.InternetMessageId)
                     .ToList(),
-                headerMetadata is null
-                    ? []
-                    : CreateDeliveryHops(headerMetadata.ReceivedHeaders)
+                headerMetadata is null ? [] : CreateDeliveryHops(headerMetadata.ReceivedHeaders)
             );
         }
 
@@ -369,7 +377,9 @@ public sealed class MailConversationQueryService(
                     x.MailContact.Tags.Select(t => new MailTagDto(
                         t.MailTag.Id,
                         t.MailTag.Name,
-                        t.MailTag.Color
+                        t.MailTag.Color,
+                        t.MailTag.Icon,
+                        t.MailTag.DisplayMode
                     ))
                         .ToList()
                 ))
@@ -388,16 +398,15 @@ public sealed class MailConversationQueryService(
         var messageIdsWithThreadReplies = await db
             .MailConversationMessages.AsNoTracking()
             .Where(x =>
-                x.ReplyToConversationMessageId.HasValue
+                !x.IsHidden
+                && x.ReplyToConversationMessageId.HasValue
                 && messageIds.Contains(x.ReplyToConversationMessageId.Value)
             )
             .Select(x => x.ReplyToConversationMessageId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
         var replyParentIds = messageIdsWithThreadReplies.ToHashSet();
-        return messages
-            .Select(x => ToMessageDto(x, replyParentIds.Contains(x.Id)))
-            .ToList();
+        return messages.Select(x => ToMessageDto(x, replyParentIds.Contains(x.Id))).ToList();
     }
 
     private static IQueryable<MailConversationMessage> IncludeMessageDetails(
@@ -408,6 +417,8 @@ public sealed class MailConversationQueryService(
             .ThenInclude(x => x!.Addresses)
             .Include(x => x.IncomingMailMessage)
             .ThenInclude(x => x!.MimeParts)
+            .Include(x => x.IncomingMailMessage)
+            .ThenInclude(x => x!.Locations)
             .Include(x => x.SendingItem)
             .ThenInclude(x => x!.Attachments!)
             .ThenInclude(x => x.FileObject)
@@ -415,10 +426,7 @@ public sealed class MailConversationQueryService(
 
     private static List<MailDeliveryHopDto> CreateDeliveryHops(
         IReadOnlyList<string> receivedHeaders
-    ) =>
-        receivedHeaders
-            .Select(x => new MailDeliveryHopDto(x, ExtractIpAddresses(x)))
-            .ToList();
+    ) => receivedHeaders.Select(x => new MailDeliveryHopDto(x, ExtractIpAddresses(x))).ToList();
 
     private static List<string> ExtractIpAddresses(string receivedHeader) =>
         IpAddressPattern
@@ -457,7 +465,9 @@ public sealed class MailConversationQueryService(
                 ?? MailMessagePreviewFormatter.Normalize(sending?.Content)
                 ?? incoming?.Subject
                 ?? sending?.Subject,
-            CreateAttachments(message)
+            CreateAttachments(message),
+            message.OpenedAtUtc,
+            incoming?.Locations.Any(x => x.IsPresentOnServer) == true
         );
     }
 

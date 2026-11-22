@@ -1,9 +1,9 @@
 <template>
-  <section class="mail-reply-editor q-pa-sm">
+  <section class="mail-reply-editor q-pa-sm" :class="{ 'mail-reply-editor--full': fullHeight }">
     <div class="row items-center q-gutter-sm q-mb-sm">
-      <q-input v-model="subject" dense outlined hide-bottom-space class="col min-width-0"
+      <q-input v-model="subject" dense outlined hide-bottom-space class="mail-subject col min-width-0"
         :label="t('pages.receivingManagement.subject')" />
-      <slot name="actions" />
+      <div class="row items-center mail-actions"><slot name="actions" /></div>
     </div>
 
     <div class="mail-reply-editor__content relative-position">
@@ -22,6 +22,7 @@ import { useI18n } from 'vue-i18n'
 
 defineProps<{
   isSending: boolean
+  fullHeight?: boolean
 }>()
 const emit = defineEmits<{
   submit: []
@@ -40,10 +41,33 @@ function insertHtml(html: string): void {
   editorRef.value?.runCmd('insertHTML', html)
 }
 
-defineExpose({ focus, insertHtml })
+function captureInsertionPoint(): (() => void) | undefined {
+  const root = editorRef.value?.getContentEl()
+  const selection = window.getSelection()
+  if (!root || !selection?.rangeCount || !root.contains(selection.anchorNode)) return
+  const range = selection.getRangeAt(0).cloneRange()
+  return () => {
+    if (!root.contains(range.commonAncestorContainer)) return
+    focus()
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+}
+
+defineExpose({ focus, insertHtml, captureInsertionPoint })
 </script>
 
 <style lang="scss" scoped>
+.mail-reply-editor { min-width: 0; container-type: inline-size; }
+.mail-actions { min-width: 0; gap: 4px; }
+.mail-subject { flex-basis: 180px; }
+.mail-reply-editor--full { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.mail-reply-editor--full .mail-reply-editor__content { flex: 1; min-height: 0; }
+.mail-reply-editor--full :deep(.q-editor) { height: 100%; display: flex; flex-direction: column; }
+.mail-reply-editor--full :deep(.q-editor__content) { flex: 1; overflow: auto; }
+@container (max-width: 480px) {
+  .mail-subject { flex-basis: calc(100% - 8px); }
+}
 .mail-reply-editor__content :deep(.q-editor__content) {
   padding-right: 52px;
   padding-bottom: 52px;

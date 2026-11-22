@@ -9,5 +9,7 @@
         ConversationReply = 2,
 
         TodoFollowUp = 3,
+
+        ConversationNew = 4,
     }
 }

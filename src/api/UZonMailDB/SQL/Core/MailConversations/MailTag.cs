@@ -23,6 +23,8 @@ public sealed class MailTag : UserAndOrgId, IEntityTypeConfiguration<MailTag>
 
     public string NormalizedName { get; private set; } = string.Empty;
     public string Color { get; set; } = "#1976d2";
+    public string? Icon { get; set; }
+    public MailTagDisplayMode DisplayMode { get; set; }
     public List<MailContactTag> Contacts { get; set; } = [];
 
     public void Configure(EntityTypeBuilder<MailTag> builder)
@@ -31,6 +33,14 @@ public sealed class MailTag : UserAndOrgId, IEntityTypeConfiguration<MailTag>
         builder.Property(x => x.Name).HasMaxLength(100).IsRequired();
         builder.Property(x => x.NormalizedName).HasMaxLength(100).IsRequired();
         builder.Property(x => x.Color).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Icon).HasMaxLength(100);
         builder.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique();
     }
+}
+
+public enum MailTagDisplayMode
+{
+    Name,
+    Icon,
+    IconAndName
 }

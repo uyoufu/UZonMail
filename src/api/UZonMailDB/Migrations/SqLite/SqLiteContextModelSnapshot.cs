@@ -1635,6 +1635,9 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<string>("Data")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("InboxRequestId")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("INTEGER");
 
@@ -1712,6 +1715,9 @@ namespace UzonMail.DB.Migrations.SqLite
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InboxRequestId")
+                        .IsUnique();
 
                     b.HasIndex("Status", "ResumeAtUtc", "Id");
 
@@ -2812,6 +2818,9 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("OpenedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("ReplyToConversationMessageId")
                         .HasColumnType("INTEGER");
 
@@ -2896,6 +2905,13 @@ namespace UzonMail.DB.Migrations.SqLite
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsDeleted")
@@ -3311,6 +3327,9 @@ namespace UzonMail.DB.Migrations.SqLite
 
                     b.Property<long>("UserId")
                         .HasColumnType("INTEGER");
+
+                    b.PrimitiveCollection<string>("Variables")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 

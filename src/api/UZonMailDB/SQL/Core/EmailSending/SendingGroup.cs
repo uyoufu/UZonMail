@@ -19,6 +19,7 @@ namespace UzonMail.DB.SQL.Core.EmailSending
     {
         #region EF 定义
         public SendingGroupSourceType SourceType { get; set; } = SendingGroupSourceType.Manual;
+        public Guid? InboxRequestId { get; set; }
 
         /// <summary>
         /// 用户名
@@ -224,6 +225,7 @@ namespace UzonMail.DB.SQL.Core.EmailSending
 
         public void Configure(EntityTypeBuilder<SendingGroup> builder)
         {
+            builder.HasIndex(x => new { x.UserId, x.InboxRequestId }).IsUnique();
             builder.HasIndex(x => new
             {
                 x.Status,

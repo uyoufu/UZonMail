@@ -1,32 +1,30 @@
 <template>
   <PageContainer>
-    <q-splitter v-if="!isCompact" v-model="splitterSize" unit="%" :limits="[22, 50]" class="full-height">
+    <div ref="inboxPanel" class="full-height inbox-panel" :class="{ compact: isCompact, 'compact-conversation': isCompact && mobileView === 'conversation' }">
+    <q-splitter :disable="isCompact" v-model="splitterSize" unit="%" :limits="[22, 50]" class="full-height">
       <template #before>
         <ReceivingConversationList v-model:selected-account-id="selectedAccountId" v-model:filter="filter" v-model:unread-only="unreadOnly"
           :accounts="accounts" :conversations="conversations" :selected-conversation-id="selectedConversation?.id"
-          :is-loading="isLoadingConversations" :is-syncing="isSyncing" @select="onConversationSelect" @sync="onSync" />
+          :is-loading="isLoadingConversations" :is-syncing="isSyncing" @select="onConversationSelect" @sync="onSync" :addresses="addresses"
+          :has-more-addresses="hasMoreAddresses" :has-more-conversations="hasMoreConversations"
+          @compose="onCompose" @more-addresses="loadAddresses(true)" @more-conversations="loadConversations(true)" @tags-saved="onTagsSaved" />
       </template>
       <template #after>
         <ConversationTimeline :conversation="selectedConversation" :messages="messages" :is-loading-messages="isLoadingMessages"
-          :is-loading-older-messages="isLoadingOlderMessages" :has-older-messages="hasOlderMessages" :is-compact="false"
-          @message-sent="onMessageSent" @request-older-messages="onLoadOlderMessages" @message-loaded="onTimelineMessageLoaded" @tags-saved="onTagsSaved" />
+          :is-loading-older-messages="isLoadingOlderMessages" :has-older-messages="hasOlderMessages" :is-compact="isCompact" @back="mobileView = 'list'"
+          @message-sent="onMessageSent" @request-older-messages="onLoadOlderMessages" @message-loaded="onTimelineMessageLoaded" @tags-saved="onTagsSaved" @message-deleted="onMessageDeleted" />
       </template>
     </q-splitter>
-    <template v-else>
-      <ReceivingConversationList v-show="mobileView === 'list'" v-model:selected-account-id="selectedAccountId" v-model:filter="filter"
-        v-model:unread-only="unreadOnly" :accounts="accounts" :conversations="conversations" :selected-conversation-id="selectedConversation?.id"
-        :is-loading="isLoadingConversations" :is-syncing="isSyncing" @select="onConversationSelect" @sync="onSync" />
-      <ConversationTimeline v-show="mobileView === 'conversation'" :conversation="selectedConversation" :messages="messages"
-        :is-loading-messages="isLoadingMessages" :is-loading-older-messages="isLoadingOlderMessages"
-        :has-older-messages="hasOlderMessages" :is-compact="true" @back="mobileView = 'list'" @message-sent="onMessageSent"
-        @request-older-messages="onLoadOlderMessages" @message-loaded="onTimelineMessageLoaded" @tags-saved="onTagsSaved" />
-    </template>
+    </div>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { searchInboxAddresses, type IInboxAddress } from 'src/api/mailConversation'
+import { showComponentDialog } from 'src/utils/dialog'
+import NewInboxMessageDialog from './components/NewInboxMessageDialog.vue'
 import PageContainer from 'src/components/pageContainer/PageContainer.vue'
-import ConversationTimeline from './components/ConversationTimeline.vue'
+import ConversationTimeline from './components/conversationTimeline/ConversationTimeline.vue'
 import ReceivingConversationList from './components/ReceivingConversationList.vue'
 import { getMailConversations, getReceivingAccounts, markMailConversationRead, synchronizeReceivingAccount, type IMailConversation, type IMailMessage, type IReceivingAccount } from 'src/api/mailConversation'
 import { notifyError, notifySuccess } from 'src/utils/dialog'
@@ -35,8 +33,11 @@ import { restoreReceivingAccountSelection, saveReceivingAccountSelection } from 
 import { useConversationMessageHistory } from './compositions/useConversationMessageHistory'
 
 const { t } = useI18n()
-const $q = useQuasar()
-const isCompact = computed(() => $q.screen.lt.md)
+const inboxPanel = ref<HTMLElement>()
+const isCompact = ref(false)
+const resizeObserver = new ResizeObserver(entries => { isCompact.value = (entries[0]?.contentRect.width ?? 0) < 720 })
+onMounted(() => { if (inboxPanel.value) resizeObserver.observe(inboxPanel.value) })
+onBeforeUnmount(() => resizeObserver.disconnect())
 const splitterSize = ref(32)
 const mobileView = ref<'list' | 'conversation'>('list')
 const accounts = ref<IReceivingAccount[]>([])
@@ -48,6 +49,33 @@ const unreadOnly = ref(false)
 const isLoadingConversations = ref(false)
 const isSyncing = ref(false)
 let conversationLoadSequence = 0
+let listSequence = 0
+let addressSequence = 0
+const addresses = ref<IInboxAddress[]>([])
+const hasMoreAddresses = ref(false)
+const hasMoreConversations = ref(false)
+
+async function loadAddresses(append = false) {
+  const sequence = ++addressSequence
+  const query = filter.value?.trim()
+  if (!append) {
+    addresses.value = []
+    hasMoreAddresses.value = false
+  }
+  if (!query) return
+  const { data } = await searchInboxAddresses(query, append ? addresses.value.length : 0)
+  if (sequence !== addressSequence) return
+  addresses.value = append ? [...addresses.value, ...data] : data
+  hasMoreAddresses.value = data.length === 25
+}
+
+async function onCompose(address: IInboxAddress) {
+  const result = await showComponentDialog<number>(NewInboxMessageDialog, { address, preferredSender: selectedAccountId.value })
+  if (!result.ok) return
+  const [conversation] = (await getMailConversations({ conversationId: result.data, limit: 1 })).data
+  if (conversation) await onConversationSelect(conversation)
+  await loadConversations()
+}
 const {
   messages,
   isLoadingInitialMessages: isLoadingMessages,
@@ -60,28 +88,32 @@ const {
   clearMessageHistory
 } = useConversationMessageHistory()
 
-async function loadConversations() {
+async function loadConversations(append = false) {
+  const sequence = ++listSequence
+  const cursor = append ? conversations.value.at(-1) : undefined
   isLoadingConversations.value = true
   try {
-    conversations.value = (await getMailConversations({
+    const { data } = await getMailConversations({
       emailAccountId: selectedAccountId.value,
-      filter: filter.value.trim() || undefined,
+      filter: filter.value?.trim() || undefined,
       unreadOnly: unreadOnly.value,
-      limit: 100
-    })).data
-    if (selectedConversation.value && !conversations.value.some(value => value.id === selectedConversation.value?.id)) {
-      selectedConversation.value = undefined
-      clearMessageHistory()
-      mobileView.value = 'list'
-    }
+      beforeAtUtc: cursor?.lastMessageAtUtc,
+      beforeId: cursor?.id,
+      limit: 50
+    })
+    if (sequence !== listSequence) return
+    conversations.value = append ? [...conversations.value, ...data] : data
+    hasMoreConversations.value = data.length === 50
+    const refreshed = data.find(value => value.id === selectedConversation.value?.id)
+    if (refreshed) selectedConversation.value = refreshed
   } finally {
-    isLoadingConversations.value = false
+    if (sequence === listSequence) isLoadingConversations.value = false
   }
 }
 
 async function onConversationSelect(conversation: IMailConversation) {
   const currentLoadSequence = ++conversationLoadSequence
-  if (isCompact.value) mobileView.value = 'conversation'
+  mobileView.value = 'conversation'
   selectedConversation.value = conversation
   await loadLatestMessages(conversation.id)
   if (currentLoadSequence !== conversationLoadSequence) return
@@ -129,10 +161,23 @@ function onTimelineMessageLoaded(message: IMailMessage) {
 }
 
 async function onTagsSaved() {
+  await Promise.all([loadConversations(), loadAddresses()])
+}
+
+async function onMessageDeleted(conversationId: number) {
+  if (selectedConversation.value?.id === conversationId) {
+    await loadLatestMessages(conversationId)
+    if (selectedConversation.value?.id === conversationId && !messages.value.length) {
+      selectedConversation.value = undefined
+      clearMessageHistory()
+      mobileView.value = 'list'
+    }
+  }
   await loadConversations()
 }
 
 watch(selectedAccountId, saveReceivingAccountSelection)
+watch(filter, () => void loadAddresses())
 watch([selectedAccountId, filter, unreadOnly], () => void loadConversations())
 
 onMounted(async () => {
@@ -141,3 +186,12 @@ onMounted(async () => {
   if (!selectedAccountId.value) await loadConversations()
 })
 </script>
+
+<style scoped lang="scss">
+.inbox-panel { min-width: 0; overflow: hidden; }
+.inbox-panel :deep(.q-splitter__panel) { min-width: 0; overflow: hidden; }
+.compact :deep(.q-splitter__separator),
+.compact:not(.compact-conversation) :deep(.q-splitter__after),
+.compact-conversation :deep(.q-splitter__before) { display: none; }
+.compact :deep(.q-splitter__panel) { flex: 1 1 100%; }
+</style>

@@ -1,23 +1,25 @@
 <template>
-  <div class="reply-composer">
+  <div class="reply-composer" :class="{ 'reply-composer--full': isFullHeight }">
     <div v-if="replyComposerState === ReplyComposerState.collapsed" ref="collapsedReplyElement"
       class="row justify-end q-pa-sm">
       <CommonBtn icon="reply" flat color="primary" :tooltip="t('pages.receivingManagement.reply')"
         @click="onRestoreReply" />
     </div>
 
-    <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement" class="q-pa-sm">
+    <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement" class="q-pa-sm"
+      :class="{ 'full-height': isFullHeight }">
       <MailReplyEditor ref="replyEditor" v-model:subject="draftSubject" v-model:html-body="draftBody"
-        :is-sending="isSending" @submit="onSend">
+        :is-sending="isSending" :full-height="isFullHeight" @submit="onSend">
         <template #actions>
-          <q-fab v-if="quotedMessage" flat v-model="isQuoteActionsOpen" color="primary" icon="format_quote"
-            direction="down" vertical-actions-align="right" padding="xs">
-            <q-fab-action icon="remove_circle_outline" :label="t('pages.receivingManagement.removeQuote')"
-              @click="onRemoveQuote" />
-            <q-fab-action icon="visibility" :label="t('pages.receivingManagement.viewQuotedMessage')"
+          <template v-if="quotedMessage">
+            <CommonBtn icon="visibility" flat :tooltip="t('pages.receivingManagement.viewQuotedMessage')"
               @click="onViewQuotedMessage" />
-            <AsyncTooltip :tooltip="getQuotePreviewTooltip" :cache="false" anchor="bottom middle" self="top middle" />
-          </q-fab>
+            <CommonBtn icon="remove_circle_outline" flat :tooltip="t('pages.receivingManagement.removeQuote')"
+              @click="onRemoveQuote" />
+          </template>
+          <CommonBtn :icon="isFullHeight ? 'close_fullscreen' : 'open_in_full'" flat
+            :tooltip="t(isFullHeight ? 'pages.receivingManagement.restoreReplyHeight' : 'pages.receivingManagement.expandReplyHeight')"
+            @click="isFullHeight = !isFullHeight" />
           <q-btn-toggle v-model="replyMode" dense flat toggle-color="primary" :options="replyOptions" />
           <CommonBtn icon="article" flat :tooltip="t('pages.receivingManagement.insertTemplate')"
             @click="onInsertTemplate" />
@@ -31,13 +33,12 @@
 
 <script setup lang="ts">
 import { morph } from 'quasar'
-import AsyncTooltip from 'src/components/asyncTooltip/AsyncTooltip.vue'
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import MailReplyEditor from 'src/components/mailMessage/MailReplyEditor.vue'
 import { createManualQuoteHtml, createReplySubject, hasEditorContent } from 'src/components/mailMessage/mailReplyContent'
 import { useMailMessageDraftCache } from 'src/components/mailMessage/useMailMessageDraftCache'
 import TemplatePickerDialog from './TemplatePickerDialog.vue'
-import { createFullMessageQuoteHtml, getMailContentPlainText } from './mailQuote'
+import { createFullMessageQuoteHtml } from './mailQuote'
 import { getMailContent, MailReplyMode, sendMailConversationMessage, type IMailConversation, type IMailMessage } from 'src/api/mailConversation'
 import { showComponentDialog, notifyError, notifySuccess } from 'src/utils/dialog'
 import { useI18n } from 'vue-i18n'
@@ -55,6 +56,7 @@ interface IReplyDraft {
   subject: string
   body: string
   replyMode: MailReplyMode
+  hasAppliedTemplate: boolean
   quotedMessage?: IMailMessage
 }
 
@@ -73,13 +75,13 @@ const replyComposerElement = ref<HTMLElement>()
 const collapsedReplyElement = ref<HTMLElement>()
 const replyComposerState = ref<ReplyComposerState>(ReplyComposerState.hidden)
 const activeReplyMessageId = ref<number>()
-const quotePreviewByMessageId = new Map<number, string[]>()
 const draftSubject = ref('')
 const draftBody = ref('')
 const replyMode = ref(MailReplyMode.Reply)
 const quotedMessage = ref<IMailMessage>()
+const hasAppliedTemplate = ref(false)
 const isSending = ref(false)
-const isQuoteActionsOpen = ref(false)
+const isFullHeight = ref(false)
 const replyDraftCache = useMailMessageDraftCache(copyReplyDraft)
 const replyOptions = computed(() => [
   { label: t('pages.receivingManagement.reply'), value: MailReplyMode.Reply },
@@ -108,6 +110,7 @@ async function insertManualQuote(message: IMailMessage, selectedText: string): P
 }
 
 function onCollapseReply() {
+  isFullHeight.value = false
   morphReplyComposer(ReplyComposerState.collapsed)
 }
 
@@ -141,7 +144,6 @@ function getCollapsedReplyElement() {
 
 function onRemoveQuote() {
   quotedMessage.value = undefined
-  isQuoteActionsOpen.value = false
   saveCurrentReplyDraft()
 }
 
@@ -149,33 +151,25 @@ function onViewQuotedMessage() {
   const message = quotedMessage.value
   if (!message) return
 
-  isQuoteActionsOpen.value = false
+  isFullHeight.value = false
   emit('view-quoted-message', message)
 }
 
-async function getQuotePreviewTooltip(): Promise<string[]> {
-  const message = quotedMessage.value
-  if (!message) return []
-
-  const cachedPreview = quotePreviewByMessageId.get(message.id)
-  if (cachedPreview) return cachedPreview
-
-  try {
-    const content = (await getMailContent(message.id)).data
-    const previewText = getMailContentPlainText(content).trim()
-    const truncatedPreview = previewText.length > 800 ? `${previewText.slice(0, 800)}...` : previewText
-    const quotePreview = [message.subject || t('pages.receivingManagement.noSubject'), truncatedPreview].filter(Boolean)
-    quotePreviewByMessageId.set(message.id, quotePreview)
-    return quotePreview
-  } catch {
-    return [message.subject || t('pages.receivingManagement.noSubject')]
-  }
-}
-
 async function onInsertTemplate() {
-  const result = await showComponentDialog<string>(TemplatePickerDialog)
+  const editor = replyEditor.value
+  const restoreCursor = editor?.captureInsertionPoint?.()
+  const contact = props.conversation.participants[0]
+  const result = await showComponentDialog<string>(TemplatePickerDialog, {
+    context: {
+      senderEmail: props.conversation.emailAccount,
+      recipientEmail: contact?.email, recipientName: contact?.displayName,
+      subject: draftSubject.value, body: draftBody.value
+    }
+  })
   if (!result.ok || !result.data) return
-  replyEditor.value?.insertHtml(result.data)
+  restoreCursor?.()
+  editor?.insertHtml(result.data)
+  hasAppliedTemplate.value = true
 }
 
 async function onSend() {
@@ -209,9 +203,11 @@ async function onSend() {
 
 async function createOutgoingHtml(): Promise<string> {
   const quotedMessageValue = quotedMessage.value
-  if (!quotedMessageValue) return draftBody.value
+  // Preserve literal placeholders returned by a template variable through SendCore decoration.
+  const body = hasAppliedTemplate.value ? draftBody.value.replaceAll('{{', '&#123;{') : draftBody.value
+  if (!quotedMessageValue) return body
   const content = (await getMailContent(quotedMessageValue.id)).data
-  return `${draftBody.value}${createFullMessageQuoteHtml(quotedMessageValue, content)}`
+  return `${body}${createFullMessageQuoteHtml(quotedMessageValue, content)}`
 }
 
 /** Persists the active mail draft while leaving unrelated mail drafts intact. */
@@ -224,6 +220,7 @@ function saveCurrentReplyDraft(conversationId = props.conversation.id): void {
     subject: draftSubject.value,
     body: draftBody.value,
     replyMode: replyMode.value,
+    hasAppliedTemplate: hasAppliedTemplate.value,
     quotedMessage: quotedMessage.value
   })
   replyDraftCache.saveLastMessageId(conversationId, messageId)
@@ -234,6 +231,7 @@ function restoreReplyDraft(replyDraft: IReplyDraft): void {
   draftSubject.value = replyDraft.subject
   draftBody.value = replyDraft.body
   replyMode.value = replyDraft.replyMode
+  hasAppliedTemplate.value = replyDraft.hasAppliedTemplate
   quotedMessage.value = replyDraft.quotedMessage
   replyComposerState.value = replyDraft.state
 }
@@ -242,18 +240,20 @@ function restoreReplyDraft(replyDraft: IReplyDraft): void {
 function initializeReplyDraft(message: IMailMessage): void {
   draftSubject.value = createReplySubject(message.subject)
   draftBody.value = ''
+  hasAppliedTemplate.value = false
   replyMode.value = MailReplyMode.Reply
   quotedMessage.value = message
 }
 
 function clearReplyDraft() {
+  isFullHeight.value = false
   draftSubject.value = ''
   draftBody.value = ''
+  hasAppliedTemplate.value = false
   replyMode.value = MailReplyMode.Reply
   activeReplyMessageId.value = undefined
   quotedMessage.value = undefined
   replyComposerState.value = ReplyComposerState.hidden
-  isQuoteActionsOpen.value = false
 }
 
 watch(() => props.conversation.id, (conversationId, previousConversationId) => {
@@ -261,7 +261,11 @@ watch(() => props.conversation.id, (conversationId, previousConversationId) => {
   restoreConversationReplyDraft(conversationId)
 }, { immediate: true })
 
-defineExpose({ startReply, insertManualQuote })
+function onMessageRemoved(messageId: number) {
+  if (quotedMessage.value?.id === messageId) onRemoveQuote()
+}
+
+defineExpose({ startReply, insertManualQuote, onMessageRemoved })
 
 /** Restores the last mail-targeted draft used in a conversation, if it still exists. */
 function restoreConversationReplyDraft(conversationId: number): void {
@@ -290,18 +294,21 @@ function copyReplyDraft(replyDraft: IReplyDraft): IReplyDraft {
 
 <style lang="scss" scoped>
 .reply-composer {
-  border-top: 1px solid $grey-4;
+  min-width: 0;
 }
 
-.reply-composer__editor :deep(.q-editor__content) {
-  padding-right: 52px;
-  padding-bottom: 52px;
-}
-
-.reply-composer__send {
+.reply-composer--full {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 1;
+  inset: 0;
+  z-index: 3;
+  background: white;
+}
+
+body.body--dark .reply-composer--full {
+  background: var(--q-dark-page);
+}
+
+.reply-composer {
+  border-top: 1px solid $grey-4;
 }
 </style>

@@ -1690,6 +1690,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<string>("Data")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("InboxRequestId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -1767,6 +1770,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InboxRequestId")
+                        .IsUnique();
 
                     b.HasIndex("Status", "ResumeAtUtc", "Id");
 
@@ -2905,6 +2911,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("OpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long?>("ReplyToConversationMessageId")
                         .HasColumnType("bigint");
 
@@ -2994,6 +3003,13 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DisplayMode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -3424,6 +3440,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<string>("Variables")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

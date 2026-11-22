@@ -1,6 +1,6 @@
 <template>
   <aside class="column full-height min-width-0">
-    <div class="row no-wrap items-center q-pa-sm q-gutter-sm">
+    <div class="search-bar row no-wrap items-center q-pa-sm">
       <q-avatar color="primary" text-color="white" size="32px" class="cursor-pointer" tabindex="0">
         {{ receivingAccountLabel }}
         <q-menu auto-close>
@@ -22,38 +22,73 @@
           </q-list>
         </q-menu>
       </q-avatar>
-      <q-input v-model="filter" dense outlined hide-bottom-space clearable debounce="300" class="col"
-        :placeholder="t('pages.receivingManagement.search')">
+      <q-input v-model="filter" dense outlined hide-bottom-space clearable debounce="300" class="col min-width-0"
+        :placeholder="t('pages.receivingManagement.inboxSearch')">
         <template #prepend><q-icon name="search" /></template>
       </q-input>
-      <CommonBtn icon="sync" flat :loading="isSyncing" :tooltip="t('pages.receivingManagement.sync')" @click="emit('sync')" />
+      <CommonBtn icon="sync" flat :loading="isSyncing" :tooltip="t('pages.receivingManagement.sync')"
+        @click="emit('sync')" />
     </div>
     <div class="q-px-sm q-pb-sm">
       <q-btn-toggle v-model="unreadOnly" dense flat spread toggle-color="primary" :options="unreadOptions" />
     </div>
     <div class="col height-0 relative-position hover-scroll">
       <q-list dense class="q-px-xs">
-        <q-item v-for="conversation in conversations" :key="conversation.id" clickable class="border-radius-4 q-mb-xs"
-          :active="conversation.id === selectedConversationId" active-class="bg-blue-1 text-primary" @click="emit('select', conversation)">
-          <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="person" /></q-item-section>
+        <q-item-label v-if="addresses.length" header class="q-pa-sm">{{ t('pages.receivingManagement.addresses')
+        }}</q-item-label>
+        <q-item v-for="address in addresses" :key="address.email" class="q-px-sm" clickable
+          @click="emit('compose', address)">
+          <q-item-section avatar><q-icon name="edit" /></q-item-section>
           <q-item-section class="min-width-0">
-            <q-item-label class="text-weight-medium" lines="1">{{ conversation.displayTitle || participantTitle(conversation) }}</q-item-label>
-            <q-item-label caption lines="2">{{ conversation.lastMessagePreview || t('pages.receivingManagement.noPreview') }}</q-item-label>
-            <div v-if="conversationTags(conversation).length" class="row q-gutter-xs q-mt-xs">
-              <q-badge v-for="tag in conversationTags(conversation)" :key="tag.id" outline color="primary">{{ tag.name }}</q-badge>
+            <q-item-label lines="1">{{ address.name || address.email }}</q-item-label>
+            <q-item-label v-if="address.name" lines="1" caption>{{ address.email }}</q-item-label>
+            <div v-if="address.tags.length" class="row">
+              <MailTagChip v-for="tag in address.tags" :key="tag.id" :tag="tag" />
             </div>
           </q-item-section>
+          <ContextMenu v-if="address.contactId" :items="contactMenu"
+            :value="{ id: address.contactId, email: address.email, displayName: address.name, tags: address.tags }" />
+        </q-item>
+        <CommonBtn v-if="hasMoreAddresses" flat icon="expand_more" :label="t('pages.receivingManagement.moreAddresses')"
+          :loading="isLoading" @click="emit('more-addresses')" />
+        <q-item v-for="conversation in conversations" :key="conversation.id" clickable class="border-radius-4 q-mb-xs"
+          :active="conversation.id === selectedConversationId" active-class="bg-blue-1 text-primary"
+          @click="emit('select', conversation)">
+          <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="person" /></q-item-section>
+          <q-item-section class="min-width-0">
+            <q-item-label class="text-weight-medium" lines="1">{{ conversation.displayTitle ||
+              participantTitle(conversation) }}</q-item-label>
+            <div v-if="conversation.participants.length > 1" class="row">
+              <span v-for="contact in conversation.participants" :key="contact.id"
+                class="contact-label text-caption q-mr-sm">
+                {{ contact.displayName || contact.email }}
+                <ContextMenu :items="contactMenu" :value="contact" />
+              </span>
+            </div>
+            <q-item-label caption lines="2">{{ conversation.lastMessagePreview ||
+              t('pages.receivingManagement.noPreview')
+            }}</q-item-label>
+            <div v-if="conversationTags(conversation).length" class="row">
+              <MailTagChip v-for="tag in conversationTags(conversation)" :key="tag.id" :tag="tag" />
+            </div>
+          </q-item-section>
+          <ContextMenu v-if="conversation.participants.length === 1 && conversation.participants[0]"
+            :items="contactMenu" :value="conversation.participants[0]" />
           <q-item-section side top>
             <q-badge v-if="conversation.unreadCount" rounded color="negative">{{ conversation.unreadCount }}</q-badge>
-            <span class="text-caption text-grey-7 q-mt-xs">{{ formatDate(conversation.lastMessageAtUtc, 'MM-DD') }}</span>
+            <span class="text-caption text-grey-7 q-mt-xs">{{ formatDate(conversation.lastMessageAtUtc, 'MM-DD')
+            }}</span>
           </q-item-section>
         </q-item>
-        <q-item v-if="!isLoading && conversations.length === 0" class="text-grey-7">
+        <q-item v-if="!isLoading && conversations.length === 0 && addresses.length === 0" class="text-grey-7">
           <q-item-section class="items-center q-py-xl">
             <q-icon name="mark_email_read" size="40px" class="q-mb-sm" />
             <q-item-label>{{ t('pages.receivingManagement.empty') }}</q-item-label>
           </q-item-section>
         </q-item>
+        <CommonBtn v-if="hasMoreConversations" flat icon="expand_more"
+          :label="t('pages.receivingManagement.moreConversations')" :loading="isLoading"
+          @click="emit('more-conversations')" />
       </q-list>
       <q-inner-loading :showing="isLoading" color="primary" />
     </div>
@@ -62,7 +97,10 @@
 
 <script setup lang="ts">
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
-import type { IMailConversation, IReceivingAccount } from 'src/api/mailConversation'
+import ContextMenu from 'src/components/contextMenu/ContextMenu.vue'
+import MailTagChip from './tags/MailTagChip.vue'
+import { useContactMenu } from './tags/useContactMenu'
+import type { IInboxAddress, IMailConversation, IReceivingAccount } from 'src/api/mailConversation'
 import { formatDate } from 'src/utils/format'
 import { useI18n } from 'vue-i18n'
 
@@ -75,12 +113,20 @@ const props = defineProps<{
   selectedConversationId?: number
   isLoading: boolean
   isSyncing: boolean
+  addresses: IInboxAddress[]
+  hasMoreAddresses: boolean
+  hasMoreConversations: boolean
 }>()
 const emit = defineEmits<{
   select: [conversation: IMailConversation]
   sync: []
+  compose: [address: IInboxAddress]
+  'tags-saved': []
+  'more-addresses': []
+  'more-conversations': []
 }>()
 const { t } = useI18n()
+const contactMenu = useContactMenu(() => emit('tags-saved'))
 
 const unreadOptions = computed(() => [
   { label: t('pages.receivingManagement.all'), value: false },
@@ -100,3 +146,28 @@ function conversationTags(conversation: IMailConversation) {
   return [...new Map(conversation.participants.flatMap(contact => contact.tags).map(tag => [tag.id, tag])).values()]
 }
 </script>
+
+<style scoped lang="scss">
+aside {
+  width: 100%;
+  overflow: hidden;
+}
+
+.search-bar {
+  gap: 6px;
+}
+
+.contact-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:deep(.q-btn-toggle) {
+  flex-wrap: wrap;
+}
+
+:deep(.q-item__section--avatar) {
+  min-width: 36px;
+  padding-right: 8px;
+}
+</style>

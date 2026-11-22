@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
+using Innofactor.EfCoreJsonValueConverter;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using UzonMail.DB.SQL.Base;
@@ -30,6 +31,10 @@ namespace UzonMail.DB.SQL.Core.Templates
         /// 模板内容
         /// </summary>
         public string Content { get; set; } = string.Empty;
+
+        /// <summary>Distinct placeholders extracted from the saved content. Null indicates a legacy template.</summary>
+        [JsonField]
+        public List<string>? Variables { get; set; }
 
         /// <summary>
         /// 缩略图

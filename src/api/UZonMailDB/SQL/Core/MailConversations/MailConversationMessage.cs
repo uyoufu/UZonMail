@@ -23,6 +23,7 @@ public sealed class MailConversationMessage
     public MailMessageDirection Direction { get; set; }
     public DateTime OccurredAtUtc { get; set; }
     public bool IsRead { get; set; }
+    public DateTime? OpenedAtUtc { get; set; }
     public long? ReplyToConversationMessageId { get; set; }
     public MailConversationMessage? ReplyToConversationMessage { get; set; }
 

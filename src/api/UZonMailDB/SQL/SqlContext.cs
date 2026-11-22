@@ -119,6 +119,9 @@ namespace UzonMail.DB.SQL
         /// <returns></returns>
         public async Task<T> RunTransaction<T>(Func<SqlContext, Task<T>> func)
         {
+            if (Database.CurrentTransaction is not null)
+                return await func(this);
+
             using var transaction = await Database.BeginTransactionAsync();
             try
             {

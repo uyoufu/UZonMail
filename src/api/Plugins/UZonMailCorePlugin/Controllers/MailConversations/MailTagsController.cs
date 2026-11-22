@@ -55,6 +55,22 @@ public sealed class MailTagsController(TokenService tokenService, MailTagService
         return true.ToSuccessResponse();
     }
 
+    [HttpPut("contacts/{contactId:long}/selection")]
+    public async Task<ResponseResult<List<MailTagDto>>> SaveSelection(
+        long contactId,
+        [FromBody] SaveContactTagSelection request,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await tagService.SaveSelectionAsync(
+                tokenService.GetUserSqlId(),
+                tokenService.GetOrganizationId(),
+                contactId,
+                request,
+                cancellationToken
+            )
+        ).ToSuccessResponse();
+
     [HttpPut("contacts/{contactId:long}")]
     public async Task<ResponseResult<bool>> SetContactTags(
         long contactId,

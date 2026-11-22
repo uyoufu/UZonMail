@@ -1,0 +1,182 @@
+<template>
+  <main v-if="conversation" class="column full-height min-width-0 relative-position">
+    <ConversationHeader :conversation="conversation" :is-compact="isCompact" :address-route="headerAddressRoute"
+      @back="emit('back')" @tags-saved="emit('tags-saved')" />
+
+    <section class="col height-0 bg-grey-2 relative-position">
+      <q-virtual-scroll v-if="messages.length" ref="virtualScroll" :items="messages" class="full-height hover-scroll"
+        :virtual-scroll-item-size="128" @virtual-scroll="onVirtualScroll">
+        <template #before>
+          <div v-if="isLoadingOlderMessages" class="q-virtual-scroll--skip row justify-center q-pa-sm">
+            <q-spinner color="primary" size="24px" />
+          </div>
+        </template>
+        <template #default="{ item: message }">
+          <TimelineMessage :key="message.id" :conversation="conversation" :message="message"
+            :expanded="expandedMessageIds.has(message.id)" @toggle="onToggleMessage(message.id)"
+            @reply="onStartReply(message)" @navigate="onNavigateToMessage" @body-pointerdown="quoteMenu?.hide()"
+            @quote-selection="context => onMailBodyQuoteSelection(message, context)"
+            @opened="emit('message-loaded', { ...message, openedAtUtc: new Date().toISOString() })"
+            @deleted="onDeleteMessage(message.id)" />
+        </template>
+      </q-virtual-scroll>
+      <div v-else-if="!isLoadingMessages" class="full-height column items-center justify-center q-pa-xl text-grey-7">
+        <q-icon name="mail_outline" size="40px" class="q-mb-sm" />
+        <span>{{ t('pages.receivingManagement.empty') }}</span>
+      </div>
+      <q-inner-loading :showing="isLoadingMessages" color="primary" />
+    </section>
+
+    <ReplyComposer ref="replyComposer" :conversation="conversation" :messages="messages" @activated="quoteMenu?.hide()"
+      @sent="emit('message-sent')" @view-quoted-message="onViewQuotedMessage" />
+    <MailBodyQuoteMenu ref="quoteMenu" @insert-selection-quote="onInsertSelectionQuote" />
+  </main>
+  <div v-else class="full-height column items-center justify-center q-gutter-sm text-grey-7">
+    <q-icon name="forum" size="48px" />
+    <span>{{ t('pages.receivingManagement.selectConversation') }}</span>
+  </div>
+</template>
+
+<script setup lang="ts">
+import type { QVirtualScroll } from 'quasar'
+import MailBodyQuoteMenu from 'src/components/mailMessage/MailBodyQuoteMenu.vue'
+import ReplyComposer from '../ReplyComposer.vue'
+import { formatMailEmailRoute } from '../mailMessagePresentation'
+import type { IMailConversation, IMailMessage } from 'src/api/mailConversation'
+import { useI18n } from 'vue-i18n'
+import TimelineMessage from './TimelineMessage.vue'
+import ConversationHeader from './ConversationHeader.vue'
+import type { IMailBodySelectionContext } from 'src/components/mailMessage/mailBodyInteraction'
+
+const props = defineProps<{
+  conversation?: IMailConversation
+  messages: readonly IMailMessage[]
+  isLoadingMessages: boolean
+  isLoadingOlderMessages: boolean
+  hasOlderMessages: boolean
+  isCompact: boolean
+}>()
+const emit = defineEmits<{
+  back: []
+  'message-sent': []
+  'request-older-messages': []
+  'message-loaded': [message: IMailMessage]
+  'tags-saved': []
+  'message-deleted': [conversationId: number]
+}>()
+const { t } = useI18n()
+const expandedMessageIds = ref(new Set<number>())
+const replyComposer = ref<InstanceType<typeof ReplyComposer>>()
+const quoteMenu = ref<InstanceType<typeof MailBodyQuoteMenu>>()
+const virtualScroll = ref<QVirtualScroll>()
+const olderHistoryAnchorMessageId = ref<number>()
+const pendingVisibleMessageId = ref<number>()
+const shouldScrollToNewestMessage = ref(false)
+
+const headerAddressRoute = computed(() => {
+  const latestMessage = props.messages.at(-1)
+  return latestMessage ? formatMailEmailRoute(latestMessage) : props.conversation?.emailAccount || ''
+})
+
+async function onToggleMessage(messageId: number): Promise<void> {
+  quoteMenu.value?.hide()
+  const expandedMessageIdsValue = new Set(expandedMessageIds.value)
+  if (expandedMessageIdsValue.has(messageId)) expandedMessageIdsValue.delete(messageId)
+  else expandedMessageIdsValue.add(messageId)
+  expandedMessageIds.value = expandedMessageIdsValue
+  await nextTick()
+  virtualScroll.value?.refresh(-1)
+}
+
+function onMailBodyQuoteSelection(message: IMailMessage, context: IMailBodySelectionContext): void {
+  quoteMenu.value?.showForSelection(message, context)
+}
+
+function onInsertSelectionQuote(message: IMailMessage, selectedText: string): void {
+  quoteMenu.value?.hide()
+  void replyComposer.value?.insertManualQuote(message, selectedText)
+}
+
+function onStartReply(message: IMailMessage): void {
+  quoteMenu.value?.hide()
+  void replyComposer.value?.startReply(message)
+}
+
+/** Requests an older page only after the user scrolls toward the history boundary. */
+function onVirtualScroll(details: { index: number, direction: 'increase' | 'decrease' }): void {
+  quoteMenu.value?.hide()
+  if (details.direction !== 'decrease' || details.index > 2 || !props.hasOlderMessages || props.isLoadingOlderMessages) return
+
+  olderHistoryAnchorMessageId.value = props.messages[details.index]?.id
+  emit('request-older-messages')
+}
+
+async function onViewQuotedMessage(message: IMailMessage): Promise<void> {
+  await onNavigateToMessage(message)
+}
+
+function onDeleteMessage(messageId: number) {
+  expandedMessageIds.value.delete(messageId)
+  replyComposer.value?.onMessageRemoved(messageId)
+  if (props.conversation) emit('message-deleted', props.conversation.id)
+}
+
+async function onNavigateToMessage(message: IMailMessage): Promise<void> {
+  pendingVisibleMessageId.value = message.id
+  if (!props.messages.some(value => value.id === message.id)) emit('message-loaded', message)
+  await revealMessage(message.id)
+}
+
+watch(() => props.conversation?.id, () => {
+  quoteMenu.value?.hide()
+  expandedMessageIds.value = new Set()
+  olderHistoryAnchorMessageId.value = undefined
+  pendingVisibleMessageId.value = undefined
+  shouldScrollToNewestMessage.value = true
+}, { immediate: true })
+
+watch(() => props.messages, () => {
+  const messageId = pendingVisibleMessageId.value
+  if (messageId) void revealMessage(messageId)
+  if (shouldScrollToNewestMessage.value && props.messages.length > 0) {
+    void scrollToNewestMessage()
+  }
+})
+
+watch(() => props.isLoadingOlderMessages, isLoading => {
+  if (!isLoading && olderHistoryAnchorMessageId.value) {
+    void restoreOlderHistoryAnchor()
+  }
+})
+
+/** Restores the first visible mail after prepending an older cursor page. */
+async function restoreOlderHistoryAnchor(): Promise<void> {
+  const messageId = olderHistoryAnchorMessageId.value
+  if (!messageId) return
+
+  const messageIndex = props.messages.findIndex(message => message.id === messageId)
+  if (messageIndex < 0) return
+
+  await nextTick()
+  virtualScroll.value?.refresh(messageIndex)
+  olderHistoryAnchorMessageId.value = undefined
+}
+
+/** Expands and centers a message even when it was previously outside the virtual slice. */
+async function revealMessage(messageId: number): Promise<void> {
+  const messageIndex = props.messages.findIndex(message => message.id === messageId)
+  if (messageIndex < 0) return
+
+  if (!expandedMessageIds.value.has(messageId)) await onToggleMessage(messageId)
+  await nextTick()
+  virtualScroll.value?.scrollTo(messageIndex, 'center-force')
+  pendingVisibleMessageId.value = undefined
+}
+
+/** Positions an initially loaded conversation at its most recent message. */
+async function scrollToNewestMessage(): Promise<void> {
+  await nextTick()
+  virtualScroll.value?.scrollTo(props.messages.length - 1, 'end-force')
+  shouldScrollToNewestMessage.value = false
+}
+</script>

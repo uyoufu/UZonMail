@@ -126,10 +126,13 @@ public sealed class MailConversationIngestionService(SqlContext db)
         CancellationToken cancellationToken
     )
     {
-        if (mailboxMessage.SendingItemId is not > 0)
-            return null;
         return await db.MailConversationMessages.FirstOrDefaultAsync(
-            x => x.SendingItemId == mailboxMessage.SendingItemId,
+            x =>
+                x.IncomingMailMessageId == mailboxMessage.Id
+                || (
+                    mailboxMessage.SendingItemId != null
+                    && x.SendingItemId == mailboxMessage.SendingItemId
+                ),
             cancellationToken
         );
     }
@@ -297,7 +300,7 @@ public sealed class MailConversationIngestionService(SqlContext db)
     private static DateTime ResolveOccurredAt(IncomingMailMessage mailboxMessage) =>
         mailboxMessage.SentAtUtc ?? mailboxMessage.ReceivedAtUtc;
 
-    private static string CreateParticipantSetKey(IEnumerable<string> normalizedEmails)
+    internal static string CreateParticipantSetKey(IEnumerable<string> normalizedEmails)
     {
         var canonicalSet = string.Join("\n", normalizedEmails.Order(StringComparer.Ordinal));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalSet)));

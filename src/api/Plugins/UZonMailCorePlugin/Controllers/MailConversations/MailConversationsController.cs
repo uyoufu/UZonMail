@@ -15,7 +15,10 @@ public sealed class MailConversationsController(
     TokenService tokenService,
     MailConversationQueryService queryService,
     MailConversationSendService sendService,
-    IImapMessageContentService messageContentService
+    IImapMessageContentService messageContentService,
+    InboxAddressService addressService,
+    InboxMessageService inboxMessages,
+    InboxNewMessageService newMessages
 ) : ControllerBaseV1
 {
     [HttpGet]
@@ -27,7 +30,8 @@ public sealed class MailConversationsController(
         DateTime? beforeAtUtc,
         long? beforeId,
         int limit = 50,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        long? conversationId = null
     ) =>
         (
             await queryService.GetConversationsAsync(
@@ -39,6 +43,67 @@ public sealed class MailConversationsController(
                 beforeAtUtc,
                 beforeId,
                 limit,
+                cancellationToken,
+                conversationId
+            )
+        ).ToSuccessResponse();
+
+    [HttpGet("addresses")]
+    public async Task<ResponseResult<List<InboxAddressDto>>> SearchAddresses(
+        string? filter,
+        int skip,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await addressService.SearchAsync(
+                tokenService.GetUserSqlId(),
+                filter,
+                skip,
+                cancellationToken
+            )
+        ).ToSuccessResponse();
+
+    [HttpGet("senders")]
+    public async Task<ResponseResult<List<InboxSenderDto>>> GetSenders(
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await addressService.GetSendersAsync(tokenService.GetUserSqlId(), cancellationToken)
+        ).ToSuccessResponse();
+
+    [HttpPost("messages/new")]
+    public async Task<ResponseResult<SendNewConversationResult>> SendNew(
+        [FromBody] SendNewConversationRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await newMessages.SendAsync(tokenService.GetUserSqlId(), request, cancellationToken)
+        ).ToSuccessResponse();
+
+    [HttpPost("messages/{messageId:long}/opened")]
+    public async Task<ResponseResult<bool>> MarkOpened(
+        long messageId,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await inboxMessages.MarkOpenedAsync(
+                tokenService.GetUserSqlId(),
+                messageId,
+                cancellationToken
+            )
+        ).ToSuccessResponse();
+
+    [HttpDelete("messages/{messageId:long}")]
+    public async Task<ResponseResult<bool>> DeleteMessage(
+        long messageId,
+        bool deleteOnServer,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await inboxMessages.DeleteAsync(
+                tokenService.GetUserSqlId(),
+                messageId,
+                deleteOnServer,
                 cancellationToken
             )
         ).ToSuccessResponse();

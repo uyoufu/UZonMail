@@ -25,6 +25,7 @@ const props = defineProps<{ messageId: number }>()
 const emit = defineEmits<{
   'quote-selection-contextmenu': [context: IMailBodySelectionContext]
   'body-pointerdown': []
+  loaded: []
 }>()
 const { t } = useI18n()
 const bodyFrame = ref<HTMLIFrameElement>()
@@ -39,6 +40,7 @@ async function loadContent() {
   loadError.value = false
   try {
     content.value = (await getMailContent(props.messageId)).data
+    emit('loaded')
   } catch {
     content.value = undefined
     loadError.value = true

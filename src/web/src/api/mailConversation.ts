@@ -4,13 +4,37 @@ export enum MailConversationType { Direct, Group }
 export enum MailMessageDirection { Incoming, Outgoing }
 export enum MailReplyMode { Reply, ReplyAll }
 
-export interface IMailTag { id: number, name: string, color: string }
+export const MailTagDisplayMode = { Name: 0, Icon: 1, IconAndName: 2 } as const
+export type MailTagDisplayMode = typeof MailTagDisplayMode[keyof typeof MailTagDisplayMode]
+export interface IMailTagDefinition { name: string, color: string, icon?: string, displayMode: MailTagDisplayMode }
+export interface IMailTag extends IMailTagDefinition { id: number }
+export interface IInboxAddress { email: string, name?: string, contactId?: number, tags: IMailTag[] }
+export interface IInboxSender { id: number, email: string, name?: string }
+
+export function searchInboxAddresses (filter: string, skip: number) {
+  return httpClient.get<IInboxAddress[]>('/mail-conversations/addresses', { params: { filter, skip } })
+}
+export function getInboxSenders () {
+  return httpClient.get<IInboxSender[]>('/mail-conversations/senders')
+}
+export function sendNewInboxMessage (data: { requestId: string, emailAccountId: number, recipient: string, subject: string, htmlBody: string }) {
+  return httpClient.post<{ conversationId: number }>('/mail-conversations/messages/new', { data })
+}
+export function markInboxMessageOpened (messageId: number) {
+  return httpClient.post('/mail-conversations/messages/' + messageId + '/opened')
+}
+export function deleteInboxMessage (messageId: number, deleteOnServer: boolean) {
+  return httpClient.delete('/mail-conversations/messages/' + messageId, { params: { deleteOnServer } })
+}
+export function saveContactTagSelection (contactId: number, tags: { id?: number, definition?: IMailTagDefinition }[]) {
+  return httpClient.put<IMailTag[]>('/mail-tags/contacts/' + contactId + '/selection', { data: { tags } })
+}
 export interface IMailContact { id: number, email: string, displayName?: string, tags: IMailTag[] }
 export interface IReceivingAccount { emailAccountId: number, receivingAccountId: number, email: string, name?: string, protocol: number, status: number, lastSuccessfulSyncAtUtc?: string, lastError?: string, isSupported: boolean }
 export interface IMailConversation { id: number, emailAccountId: number, emailAccount: string, conversationType: MailConversationType, displayTitle: string, lastMessageAtUtc: string, lastMessagePreview?: string, unreadCount: number, participants: IMailContact[] }
 export interface IMailAddress { email: string, displayName?: string }
 export interface IMailAttachment { id: number, fileName: string, contentType: string, size?: number, isOutgoingFileUsage: boolean }
-export interface IMailMessage { id: number, direction: MailMessageDirection, subject?: string, previewText?: string, occurredAtUtc: string, isRead: boolean, replyToMessageId?: number, hasThreadReplies: boolean, sendingStatus?: number, from: IMailAddress[], to: IMailAddress[], cc: IMailAddress[], attachments: IMailAttachment[] }
+export interface IMailMessage { id: number, direction: MailMessageDirection, subject?: string, previewText?: string, occurredAtUtc: string, isRead: boolean, openedAtUtc?: string, hasServerCopy?: boolean, replyToMessageId?: number, hasThreadReplies: boolean, sendingStatus?: number, from: IMailAddress[], to: IMailAddress[], cc: IMailAddress[], attachments: IMailAttachment[] }
 export interface IMailContent { conversationMessageId: number, htmlBody?: string, textBody?: string, attachments: IMailAttachment[] }
 export interface IMailMessagePageQuery { beforeAtUtc?: string, beforeId?: number, limit?: number }
 export interface IMailThreadNeighbors { previousMessage?: IMailMessage, nextMessages: IMailMessage[] }
@@ -37,7 +61,7 @@ export interface ISendMailRequest { replyToMessageId?: number, replyMode: MailRe
 
 export function getReceivingAccounts () { return httpClient.get<IReceivingAccount[]>('/receiving-management/accounts') }
 export function synchronizeReceivingAccount (receivingAccountId: number) { return httpClient.post(`/receiving-management/accounts/${receivingAccountId}/sync`) }
-export function getMailConversations (params: { emailAccountId?: number, tagId?: number, unreadOnly?: boolean, filter?: string, limit?: number }) { return httpClient.get<IMailConversation[]>('/mail-conversations', { params }) }
+export function getMailConversations (params: { conversationId?: number, emailAccountId?: number, tagId?: number, unreadOnly?: boolean, filter?: string, beforeAtUtc?: string, beforeId?: number, limit?: number }) { return httpClient.get<IMailConversation[]>('/mail-conversations', { params }) }
 /** Gets a chronological page of conversation messages, optionally before an exclusive cursor. */
 export function getMailMessages (conversationId: number, params: IMailMessagePageQuery = {}) { return httpClient.get<IMailMessage[]>(`/mail-conversations/${conversationId}/messages`, { params }) }
 export function getMailContent (messageId: number) { return httpClient.get<IMailContent>(`/mail-conversations/messages/${messageId}/content`) }

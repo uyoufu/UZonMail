@@ -18,7 +18,7 @@ namespace UzonMail.CorePlugin.Services.EmailReceiving;
 public sealed class ImapMessageContentService(
     SqlContext db,
     ICredentialProtector credentialProtector
-) : IImapMessageContentService, IScopedService<IImapMessageContentService>
+) : IImapMessageContentService, IScopedService<IImapMessageContentService>, IScopedService
 {
     public async Task EnsureBodyAsync(
         long userId,
@@ -144,10 +144,11 @@ public sealed class ImapMessageContentService(
         if (summary is null)
             return null;
         var declaredSentAt = summary.Envelope?.Date;
-        var receivedHeaders = summary.Headers?
-            .Where(x => x.Field.Equals("Received", StringComparison.OrdinalIgnoreCase))
-            .Select(x => x.Value)
-            .ToList() ?? [];
+        var receivedHeaders =
+            summary
+                .Headers?.Where(x => x.Field.Equals("Received", StringComparison.OrdinalIgnoreCase))
+                .Select(x => x.Value)
+                .ToList() ?? [];
         return new MailboxMessageHeaderMetadata(declaredSentAt, receivedHeaders);
     }
 
@@ -166,6 +167,25 @@ public sealed class ImapMessageContentService(
                 x => x.Id == mailboxMessageId && x.ReceivingAccount.EmailAccount.UserId == userId,
                 cancellationToken
             ) ?? throw new KnownException("邮件不存在");
+
+    public async Task MoveToTrashAsync(
+        long userId,
+        long mailboxMessageId,
+        CancellationToken cancellationToken
+    )
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var message = await GetOwnedMessageAsync(userId, mailboxMessageId, ct);
+        while (message.Locations.Any(x => x.IsPresentOnServer))
+        {
+            using var connection = await OpenMessageAsync(message, true, ct);
+            await connection.MoveToTrashAsync(ct);
+            connection.Location.IsPresentOnServer = false;
+            await db.SaveChangesAsync(ct);
+        }
+    }
 
     private async Task<OpenedImapMessage> OpenMessageAsync(
         IncomingMailMessage mailboxMessage,
@@ -190,27 +210,40 @@ public sealed class ImapMessageContentService(
             throw new KnownException("IMAP 凭据不完整");
 
         var client = new ImapClient();
-        await client.ConnectAsync(
-            credential.Host,
-            credential.Port,
-            credential.ConnectionSecurity.ToMailKitSecureSocketOptions(),
-            cancellationToken
-        );
-        var password = credentialProtector.Unprotect(
-            credential.EncryptedPassword,
-            credential.EncryptionKeyVersion
-        );
-        await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
-        await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
-        var folder = await client.GetFolderAsync(
-            location.ImapMailbox.RemoteFullName,
-            cancellationToken
-        );
-        await folder.OpenAsync(
-            writeAccess ? FolderAccess.ReadWrite : FolderAccess.ReadOnly,
-            cancellationToken
-        );
-        return new OpenedImapMessage(client, folder, new UniqueId((uint)location.Uid), location);
+        try
+        {
+            await client.ConnectAsync(
+                credential.Host,
+                credential.Port,
+                credential.ConnectionSecurity.ToMailKitSecureSocketOptions(),
+                cancellationToken
+            );
+            var password = credentialProtector.Unprotect(
+                credential.EncryptedPassword,
+                credential.EncryptionKeyVersion
+            );
+            await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
+            await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
+            var folder = await client.GetFolderAsync(
+                location.ImapMailbox.RemoteFullName,
+                cancellationToken
+            );
+            await folder.OpenAsync(
+                writeAccess ? FolderAccess.ReadWrite : FolderAccess.ReadOnly,
+                cancellationToken
+            );
+            return new OpenedImapMessage(
+                client,
+                folder,
+                new UniqueId((uint)location.Uid),
+                location
+            );
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
     }
 
     private async Task ReplaceAttachmentMetadataAsync(
@@ -288,12 +321,28 @@ public sealed class ImapMessageContentService(
         public UniqueId UniqueId { get; } = uniqueId;
         public IncomingMailLocation Location { get; } = location;
 
+        public async Task MoveToTrashAsync(CancellationToken ct)
+        {
+            if (Folder.UidValidity != Location.UidValidity || !UniqueId.IsValid)
+                throw new KnownException("服务器邮件标识已变更，请重新同步");
+            if (!client.Capabilities.HasFlag(ImapCapabilities.Move))
+                throw new KnownException("服务器不支持移动单封邮件");
+            IMailFolder? trash;
+            try
+            {
+                trash = client.GetFolder(SpecialFolder.Trash);
+            }
+            catch (FolderNotFoundException)
+            {
+                throw new KnownException("服务器未提供废纸篓");
+            }
+            if (trash is null || trash.FullName == Folder.FullName)
+                throw new KnownException("服务器未提供可用的废纸篓");
+            await Folder.MoveToAsync([UniqueId], trash, ct);
+        }
+
         public void Dispose()
         {
-            if (Folder.IsOpen)
-                Folder.Close();
-            if (client.IsConnected)
-                client.Disconnect(true);
             client.Dispose();
         }
     }

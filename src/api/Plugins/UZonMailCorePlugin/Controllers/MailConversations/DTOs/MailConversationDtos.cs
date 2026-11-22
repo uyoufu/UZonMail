@@ -3,7 +3,13 @@ using UzonMail.DB.SQL.Core.MailConversations;
 
 namespace UzonMail.CorePlugin.Controllers.MailConversations.DTOs;
 
-public sealed record MailTagDto(long Id, string Name, string Color);
+public sealed record MailTagDto(
+    long Id,
+    string Name,
+    string Color,
+    string? Icon = null,
+    MailTagDisplayMode DisplayMode = MailTagDisplayMode.Name
+);
 
 public sealed record MailContactDto(
     long Id,
@@ -47,7 +53,9 @@ public sealed record MailConversationMessageDto(
     IReadOnlyList<MailAddressDto> To,
     IReadOnlyList<MailAddressDto> Cc,
     string? PreviewText,
-    IReadOnlyList<MailAttachmentDto> Attachments
+    IReadOnlyList<MailAttachmentDto> Attachments,
+    DateTime? OpenedAtUtc = null,
+    bool HasServerCopy = false
 );
 
 public sealed record MailThreadNeighborsDto(
@@ -55,10 +63,7 @@ public sealed record MailThreadNeighborsDto(
     IReadOnlyList<MailConversationMessageDto> NextMessages
 );
 
-public sealed record MailDeliveryHopDto(
-    string ReceivedHeader,
-    IReadOnlyList<string> IpAddresses
-);
+public sealed record MailDeliveryHopDto(string ReceivedHeader, IReadOnlyList<string> IpAddresses);
 
 public sealed record MailMessageMetadataDto(
     long ConversationMessageId,
@@ -107,7 +112,36 @@ public sealed class UpsertMailTagRequest
 {
     public string Name { get; set; } = string.Empty;
     public string Color { get; set; } = "#1976d2";
+    public string? Icon { get; set; }
+    public MailTagDisplayMode DisplayMode { get; set; }
 }
+
+public sealed record SaveContactTagItem(long? Id, UpsertMailTagRequest? Definition);
+
+public sealed record SaveContactTagSelection(List<SaveContactTagItem> Tags);
+
+public sealed record InboxAddressDto(
+    string Email,
+    string? Name,
+    long? ContactId,
+    IReadOnlyList<MailTagDto> Tags
+);
+
+public sealed record InboxSenderDto(long Id, string Email, string? Name);
+
+public sealed record SendNewConversationRequest(
+    Guid RequestId,
+    long EmailAccountId,
+    string Recipient,
+    string Subject,
+    string HtmlBody
+);
+
+public sealed record SendNewConversationResult(
+    long ConversationId,
+    long MessageId,
+    long SendingItemId
+);
 
 public sealed class SetMailContactTagsRequest
 {

@@ -20,7 +20,7 @@ public sealed class MailTagService(SqlContext db) : IScopedService
             .MailTags.AsNoTracking()
             .Where(x => x.UserId == userId)
             .OrderBy(x => x.Name)
-            .Select(x => new MailTagDto(x.Id, x.Name, x.Color))
+            .Select(x => new MailTagDto(x.Id, x.Name, x.Color, x.Icon, x.DisplayMode))
             .ToListAsync(cancellationToken);
 
     public async Task<MailTagDto> CreateAsync(
@@ -46,9 +46,10 @@ public sealed class MailTagService(SqlContext db) : IScopedService
             Name = name,
             Color = ValidateColor(request.Color),
         };
+        ApplyDefinition(tag, request);
         db.MailTags.Add(tag);
         await db.SaveChangesAsync(cancellationToken);
-        return new MailTagDto(tag.Id, tag.Name, tag.Color);
+        return ToDto(tag);
     }
 
     public async Task<MailTagDto> UpdateAsync(
@@ -68,10 +69,9 @@ public sealed class MailTagService(SqlContext db) : IScopedService
             )
         )
             throw new KnownException("标签名称已存在");
-        tag.Name = name;
-        tag.Color = ValidateColor(request.Color);
+        ApplyDefinition(tag, request);
         await db.SaveChangesAsync(cancellationToken);
-        return new MailTagDto(tag.Id, tag.Name, tag.Color);
+        return ToDto(tag);
     }
 
     public async Task DeleteAsync(
@@ -121,6 +121,69 @@ public sealed class MailTagService(SqlContext db) : IScopedService
                 .Select(x => new MailContactTag { MailContactId = contactId, MailTagId = x })
         );
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public Task<List<MailTagDto>> SaveSelectionAsync(
+        long userId,
+        long organizationId,
+        long contactId,
+        SaveContactTagSelection request,
+        CancellationToken ct
+    ) =>
+        db.RunTransaction(async _ =>
+        {
+            var contact =
+                await db
+                    .MailContacts.Include(x => x.Tags)
+                    .SingleOrDefaultAsync(x => x.UserId == userId && x.Id == contactId, ct)
+                ?? throw new KnownException("邮件联系人不存在");
+            var ids = request.Tags.Select(x => x.Id).OfType<long>().ToHashSet();
+            var owned = await db
+                .MailTags.Where(x => x.UserId == userId && ids.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, ct);
+            if (owned.Count != ids.Count)
+                throw new KnownException("包含无效的联系人标签");
+            db.MailContactTags.RemoveRange(contact.Tags.Where(x => !ids.Contains(x.MailTagId)));
+            var relatedIds = contact.Tags.Select(x => x.MailTagId).ToHashSet();
+            var tags = new List<MailTag>();
+            foreach (var item in request.Tags)
+            {
+                var tag = item.Id is long id
+                    ? owned[id]
+                    : new MailTag { UserId = userId, OrganizationId = organizationId };
+                if (item.Definition is not null)
+                    ApplyDefinition(tag, item.Definition);
+                else if (tag.Id == 0)
+                    throw new KnownException("新标签缺少定义");
+                if (tag.Id == 0 || relatedIds.Add(tag.Id))
+                    db.MailContactTags.Add(
+                        new MailContactTag { MailContactId = contactId, MailTag = tag }
+                    );
+                tags.Add(tag);
+            }
+            await db.SaveChangesAsync(ct);
+            return tags.Distinct().Select(ToDto).ToList();
+        });
+
+    private static MailTagDto ToDto(MailTag tag) =>
+        new(tag.Id, tag.Name, tag.Color, tag.Icon, tag.DisplayMode);
+
+    private static void ApplyDefinition(MailTag tag, UpsertMailTagRequest request)
+    {
+        tag.Name = ValidateName(request.Name);
+        tag.Color = ValidateColor(request.Color);
+        var icon = request.Icon?.Trim();
+        if (
+            !Enum.IsDefined(request.DisplayMode)
+            || icon is { Length: > 100 }
+            || (
+                !string.IsNullOrEmpty(icon)
+                && icon.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')
+            )
+        )
+            throw new KnownException("标签图标或显示模式无效");
+        tag.Icon = string.IsNullOrEmpty(icon) ? null : icon;
+        tag.DisplayMode = tag.Icon is null ? MailTagDisplayMode.Name : request.DisplayMode;
     }
 
     private async Task<MailTag> GetOwnedTagAsync(

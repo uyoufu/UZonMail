@@ -44,7 +44,11 @@ public sealed class SendItemPreparer(
             sendingItem,
             variables
         );
-        var originSubject = GetSubject(sendingGroup, variables);
+        var isNewInboxMessage = sendingGroup.SourceType == SendingGroupSourceType.ConversationNew;
+        var originSubject =
+            isNewInboxMessage && sendingItem.Subject is not null
+                ? sendingItem.Subject
+                : GetSubject(sendingGroup, variables);
 
         var bodyParams = new EmailDecoratorParams(
             setting,
@@ -54,7 +58,11 @@ public sealed class SendItemPreparer(
             originSubject,
             originBody
         );
-        var htmlBody = await contentDecorateService.Decorate(bodyParams, originBody);
+        var htmlBody = await contentDecorateService.Decorate(
+            bodyParams,
+            originBody,
+            resolveVariables: !isNewInboxMessage
+        );
         var subjectParams = new EmailDecoratorParams(
             setting,
             sendingItem,
@@ -63,7 +71,9 @@ public sealed class SendItemPreparer(
             originSubject,
             htmlBody
         );
-        var subject = await contentDecorateService.ResolveVariables(subjectParams, originSubject);
+        var subject = isNewInboxMessage
+            ? originSubject
+            : await contentDecorateService.ResolveVariables(subjectParams, originSubject);
         var replyRecipientEmails =
             senderAccount.ReplyToEmails.Count > 0
                 ? senderAccount.ReplyToEmails
