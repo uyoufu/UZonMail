@@ -7,8 +7,8 @@
     </div>
 
     <div class="mail-reply-editor__content relative-position">
-      <q-editor ref="editorRef" v-model="htmlBody" min-height="110px" :placeholder="t('pages.receivingManagement.writeReply')"
-        :toolbar="editorToolbar" />
+      <q-editor ref="editorRef" v-model="htmlBody" min-height="110px"
+        :placeholder="t('pages.receivingManagement.writeReply')" :toolbar="editorToolbar" />
       <CommonBtn icon="send" class="mail-reply-editor__send" :loading="isSending"
         :tooltip="t('pages.receivingManagement.send')" @click="emit('submit')" />
     </div>

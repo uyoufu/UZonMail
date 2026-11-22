@@ -29,7 +29,7 @@
       <CommonBtn icon="sync" flat :loading="isSyncing" :tooltip="t('pages.receivingManagement.sync')" @click="emit('sync')" />
     </div>
     <div class="q-px-sm q-pb-sm">
-      <q-btn-toggle v-model="unreadOnly" dense unelevated spread toggle-color="primary" :options="unreadOptions" />
+      <q-btn-toggle v-model="unreadOnly" dense flat spread toggle-color="primary" :options="unreadOptions" />
     </div>
     <div class="col height-0 relative-position hover-scroll">
       <q-list dense class="q-px-xs">

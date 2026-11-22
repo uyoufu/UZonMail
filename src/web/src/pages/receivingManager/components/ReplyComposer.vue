@@ -1,21 +1,28 @@
 <template>
   <div class="reply-composer">
-    <div v-if="replyComposerState === ReplyComposerState.collapsed" ref="collapsedReplyElement" class="row justify-end q-pa-sm">
-      <CommonBtn icon="reply" flat color="primary" :tooltip="t('pages.receivingManagement.reply')" @click="onRestoreReply" />
+    <div v-if="replyComposerState === ReplyComposerState.collapsed" ref="collapsedReplyElement"
+      class="row justify-end q-pa-sm">
+      <CommonBtn icon="reply" flat color="primary" :tooltip="t('pages.receivingManagement.reply')"
+        @click="onRestoreReply" />
     </div>
 
     <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement" class="q-pa-sm">
-      <MailReplyEditor ref="replyEditor" v-model:subject="draftSubject" v-model:html-body="draftBody" :is-sending="isSending" @submit="onSend">
+      <MailReplyEditor ref="replyEditor" v-model:subject="draftSubject" v-model:html-body="draftBody"
+        :is-sending="isSending" @submit="onSend">
         <template #actions>
-        <q-fab v-if="quotedMessage" v-model="isQuoteActionsOpen" color="primary" icon="format_quote" direction="down"
-          vertical-actions-align="right" padding="xs">
-          <q-fab-action icon="remove_circle_outline" :label="t('pages.receivingManagement.removeQuote')" @click="onRemoveQuote" />
-          <q-fab-action icon="visibility" :label="t('pages.receivingManagement.viewQuotedMessage')" @click="onViewQuotedMessage" />
-          <AsyncTooltip :tooltip="getQuotePreviewTooltip" :cache="false" anchor="bottom middle" self="top middle" />
-        </q-fab>
-        <q-btn-toggle v-model="replyMode" dense unelevated toggle-color="primary" :options="replyOptions" />
-        <CommonBtn icon="article" flat :tooltip="t('pages.receivingManagement.insertTemplate')" @click="onInsertTemplate" />
-        <CommonBtn icon="keyboard_arrow_down" flat :tooltip="t('pages.receivingManagement.collapseReply')" @click="onCollapseReply" />
+          <q-fab v-if="quotedMessage" flat v-model="isQuoteActionsOpen" color="primary" icon="format_quote"
+            direction="down" vertical-actions-align="right" padding="xs">
+            <q-fab-action icon="remove_circle_outline" :label="t('pages.receivingManagement.removeQuote')"
+              @click="onRemoveQuote" />
+            <q-fab-action icon="visibility" :label="t('pages.receivingManagement.viewQuotedMessage')"
+              @click="onViewQuotedMessage" />
+            <AsyncTooltip :tooltip="getQuotePreviewTooltip" :cache="false" anchor="bottom middle" self="top middle" />
+          </q-fab>
+          <q-btn-toggle v-model="replyMode" dense flat toggle-color="primary" :options="replyOptions" />
+          <CommonBtn icon="article" flat :tooltip="t('pages.receivingManagement.insertTemplate')"
+            @click="onInsertTemplate" />
+          <CommonBtn icon="keyboard_arrow_down" flat :tooltip="t('pages.receivingManagement.collapseReply')"
+            @click="onCollapseReply" />
         </template>
       </MailReplyEditor>
     </section>
