@@ -19,10 +19,9 @@
 - `utils/` 存放共享工具
 - `public/` 存放静态资源
 - `assets/` 存放源码资源，如图片、字体等
-- `tests/` 存放测试代码
-- `tests/vitest/` 存放 Vitest 测试代码
-- `tests/cypress/` 存放 Cypress 端到端测试代码
-- `tests/components/` 存放组件测试规格
+- `test/vitest/` 存放 Vitest 测试和辅助代码
+- `test/playwright/` 存放 Playwright 端到端测试和辅助代码
+- `test/cypress/` 存放 Cypress 组件测试的辅助代码，组件规格随源码放置
 
 **模块组织**
 
@@ -199,7 +198,6 @@ export function useReportContextMenu() {
 - `bun run typecheck`：检查 TypeScript 编译诊断。
 - `bun run test:unit`：以监听模式运行 Vitest。
 - `bun run test:unit:ci`：为 CI 单次运行 Vitest。
-- `bun run test:e2e:ci`：启动应用并运行 Cypress 端到端测试。
 - `bun run test:component:ci`：运行 Cypress 组件测试。
 
 ## 代码风格与命名约定
@@ -208,14 +206,16 @@ export function useReportContextMenu() {
 
 ## 项目测试
 
-单元测试使用 Vitest，端到端或组件行为测试使用 Cypress。Vitest 匹配 `src/**/*.vitest.{test,spec}.*` 和 `test/vitest/__tests__/**/*.{test,spec}.*`。Cypress 规格文件使用 `.cy.ts`。行为变更需要新增或更新聚焦的回归测试，并将 fixture 和 support 代码放在对应的 `test/cypress/` 或 `test/vitest/` 区域。
+单元测试使用 Vitest，组件测试使用 Cypress，端到端测试使用 Playwright Test。Vitest 匹配 `src/**/*.vitest.{test,spec}.*`、`test/vitest/__tests__/**/*.{test,spec}.*` 和仓库根目录 `tests/UzonMail.Web/` 下的测试。Cypress 组件规格放在 `src/` 下，使用 `.cy.ts`。Playwright 规格放在 `test/playwright/` 下，使用 `.spec.ts`。行为变更需要新增或更新聚焦的回归测试，辅助代码放在对应工具的测试目录。
 
 ## 端到端（E2E）测试
 
-- 按改动风险选择验证方式，常规改动运行必要的类型检查、单元测试或构建即可。关键交互、布局风险、真实接口联调、其他检查难以确认的问题或用户明确要求时，才进行实际页面测试，仅覆盖受影响场景。
-- 前端由用户手动启动，测试连接已运行的服务；不要主动启动、重启或关闭前端，包括自动启动服务的测试命令。
-- 后端健康且代码未变化时直接复用。后端不可用或需要加载后端修改时，统一调用 `pwsh -NoProfile -File ./scripts/debug-backend.ps1 refresh`；该命令会停止已有实例（若存在）、编译并后台启动，等待健康后返回。后端有修改时必须使用 `refresh`，不要使用仅启动已有产物的 `start`。
-- 健康接口为 `GET /api/v1/health`，就绪返回 `200 Healthy`。脚本输出实际健康地址、PID 和日志路径；启动失败应检查日志，不继续依赖后端的测试。成功启动的后端保留供调试。
+- 常规改动按需运行类型检查、单元测试或构建。关键交互、布局风险、真实接口联调、其他检查难以确认的问题或用户明确要求时，做实际页面测试，仅覆盖受影响场景。
+- 前端的启动、重启和关闭由用户负责。测试只连接已运行的前端。
+- 后端健康且代码未修改时直接复用。后端不可用或代码有修改时，在仓库根目录运行 `pwsh -NoProfile -File ./scripts/debug-backend.ps1 refresh`。后端就绪后再运行依赖它的测试。启动失败时查看日志，成功启动的实例保留供调试。
+- 服务就绪后，在 `src/web` 运行 `bun run test:e2e` 进行有界面测试，或运行 `bun run test:e2e:ci` 进行无界面测试。用 `bun run test:e2e --grep "用例名称"` 验证特定场景。
+- 从 `test/playwright/support/fixtures.ts` 导入 `test`。登录后场景用 `authPage` 恢复真实 API 登录会话，直接请求 API 时可用 `authSession.token`。登录表单和匿名路由守卫场景用 `page`。凭据和会话仅用于测试进程和页面，避免出现在日志、报告或截图中。
+- 交互检查可使用 Playwright MCP。验证受影响的布局时检查桌面和窄窗口，截图等产物放在 `.quasar/` 下。
 
 ## 配置与安全说明
 

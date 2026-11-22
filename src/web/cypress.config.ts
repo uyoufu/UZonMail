@@ -8,15 +8,6 @@ export default defineConfig({
   screenshotsFolder: 'test/cypress/screenshots',
   videosFolder: 'test/cypress/videos',
   video: true,
-  e2e: {
-    setupNodeEvents(on, config) {
-      registerCodeCoverageTasks(on, config);
-      return config;
-    },
-    baseUrl: 'http://localhost:22380/',
-    supportFile: 'test/cypress/support/e2e.ts',
-    specPattern: 'test/cypress/e2e/**/*.cy.{js,jsx,ts,tsx}',
-  },
   component: {
     ...quasarComponentTestingConfig(),
     setupNodeEvents(on, config) {
