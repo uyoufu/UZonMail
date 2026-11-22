@@ -1,8 +1,11 @@
 <template>
   <section class="mail-reply-editor q-pa-sm" :class="{ 'mail-reply-editor--full': fullHeight }">
     <div class="mail-reply-editor__header row items-center q-gutter-sm q-mb-sm">
-      <q-input v-model="subject" dense outlined hide-bottom-space class="mail-subject col min-width-0"
-        :label="t('pages.receivingManagement.subject')" />
+      <div class="mail-subject row items-center no-wrap min-width-0">
+        <slot name="before-subject" />
+        <q-input v-model="subject" dense outlined hide-bottom-space class="col min-width-0"
+          :label="t('pages.receivingManagement.subject')" />
+      </div>
       <div class="row items-center mail-actions"><slot name="actions" /></div>
     </div>
 
@@ -10,7 +13,7 @@
       <q-editor ref="editorRef" v-model="htmlBody" :min-height="fullHeight ? '0' : '110px'"
         :placeholder="t('pages.receivingManagement.writeReply')" :toolbar="editorToolbar" />
       <CommonBtn icon="send" class="mail-reply-editor__send" :loading="isSending"
-        :tooltip="t('pages.receivingManagement.send')" @click="emit('submit')" />
+        :disable="sendDisabled" :tooltip="sendTooltip ?? t('pages.receivingManagement.send')" @click="emit('submit')" />
     </div>
   </section>
 </template>
@@ -22,6 +25,10 @@ import { useI18n } from 'vue-i18n'
 
 defineProps<{
   isSending: boolean
+  /** Prevents submission while the caller cannot resolve a destination. */
+  sendDisabled?: boolean
+  /** Optional recipient preview for the send button. */
+  sendTooltip?: string[]
   /** Fills the height available inside a column flex container. */
   fullHeight?: boolean
 }>()
@@ -61,7 +68,7 @@ defineExpose({ focus, insertHtml, captureInsertionPoint })
 <style lang="scss" scoped>
 .mail-reply-editor { min-width: 0; container-type: inline-size; }
 .mail-actions { min-width: 0; gap: 4px; }
-.mail-subject { flex-basis: 180px; }
+.mail-subject { flex: 1 1 180px; }
 .mail-reply-editor--full {
   overflow: hidden;
 

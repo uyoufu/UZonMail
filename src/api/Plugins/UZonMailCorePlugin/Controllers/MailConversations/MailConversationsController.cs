@@ -202,6 +202,22 @@ public sealed class MailConversationsController(
         return true.ToSuccessResponse();
     }
 
+    /// <summary>Previews the addresses for replying to an owned inbox message.</summary>
+    [HttpGet("{conversationId:long}/messages/{messageId:long}/reply-recipients")]
+    public async Task<ResponseResult<MailReplyRecipientsDto>> GetReplyRecipients(
+        long conversationId,
+        long messageId,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await sendService.GetReplyRecipientsAsync(
+                tokenService.GetUserSqlId(),
+                conversationId,
+                messageId,
+                cancellationToken
+            )
+        ).ToSuccessResponse();
+
     [HttpPost("{conversationId:long}/messages")]
     public async Task<ResponseResult<SendConversationMessageResult>> Send(
         long conversationId,

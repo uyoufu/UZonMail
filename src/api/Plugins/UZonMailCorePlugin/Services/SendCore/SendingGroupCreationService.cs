@@ -45,7 +45,18 @@ namespace UzonMail.CorePlugin.Services.SendCore
                 .Where(x => x.Id == userId)
                 .Select(x => x.OrganizationId)
                 .SingleAsync();
+            var inboxReplyRecipients =
+                sendingGroupData.SourceType == SendingGroupSourceType.ConversationReply
+                    ? sendingGroupData
+                        .Recipients.Select(x => x.Email)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
             await FilterInvalidRecipients(sendingGroupData, organizationId);
+            if (
+                inboxReplyRecipients is not null
+                && sendingGroupData.Recipients.Count != inboxReplyRecipients.Count
+            )
+                throw new KnownException("回复名单中有组织标记为无效的收件人");
             await ValidateSenderAccounts(userId, sendingGroupData);
 
             await db.RunTransaction(async ctx =>
@@ -117,6 +128,8 @@ namespace UzonMail.CorePlugin.Services.SendCore
                     organizationId
                 );
                 var items = await builder.GenerateAndSave();
+                if (inboxReplyRecipients is not null)
+                    ValidateConversationReplyItems(inboxReplyRecipients, items);
                 if (items.Count == 0)
                     throw new KnownException("没有可发送的有效收件箱");
 
@@ -129,6 +142,17 @@ namespace UzonMail.CorePlugin.Services.SendCore
 
             _logger.Info("发送任务创建成功");
             return sendingGroupData;
+        }
+
+        internal static void ValidateConversationReplyItems(
+            HashSet<string> recipients,
+            IReadOnlyList<SendingItem> items
+        )
+        {
+            if (items.Count > 1)
+                throw new KnownException("回复收件人数超过单封邮件的合并发送上限");
+            if (items.Count == 0 || !recipients.SetEquals(items[0].Recipients.Select(x => x.Email)))
+                throw new KnownException("回复名单中有无法发送的收件人");
         }
 
         private async Task<JArray?> FormatExcelData(JArray? data, long userId)

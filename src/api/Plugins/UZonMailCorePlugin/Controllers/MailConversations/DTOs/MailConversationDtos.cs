@@ -32,6 +32,12 @@ public sealed record MailConversationListItemDto(
 
 public sealed record MailAddressDto(string Email, string? DisplayName);
 
+/// <summary>The ordered recipient lists for both reply modes.</summary>
+public sealed record MailReplyRecipientsDto(
+    IReadOnlyList<MailAddressDto> Reply,
+    IReadOnlyList<MailAddressDto> ReplyAll
+);
+
 public sealed record MailAttachmentDto(
     long Id,
     string FileName,

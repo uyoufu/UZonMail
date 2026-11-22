@@ -8,15 +8,19 @@ const conversation = {
   participants: [{ id: 523, email: 'contact@example.test', displayName: 'Inbox layout fixture', tags: [] }]
 }
 const message = {
-  id: 719, direction: 0, subject: 'Inbox layout message', previewText: 'A brief message',
+  id: 719, direction: 0, subject: 'Inbox layout message with a long subject to check quote truncation', previewText: 'A brief message',
   occurredAtUtc: '2026-11-20T00:00:00Z', attachments: [], isRead: true, hasThreadReplies: false,
   from: [{ email: 'contact@example.test' }], to: [{ email: 'sender@example.test' }], cc: [], hasServerCopy: true
 }
 
-async function openFixtureConversation(page: Page): Promise<Locator> {
+async function openFixtureConversation(page: Page, withCopy = false): Promise<Locator> {
+  const reply = [{ email: 'contact@example.test' }]
+  const replyAll = withCopy ? [...reply, { email: 'copy@example.test' }] : reply
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {
     const path = new URL(route.request().url()).pathname
-    const data = path.endsWith('/messages') ? [message] : [conversation]
+    const data = path.endsWith('/reply-recipients') ? { reply, replyAll }
+      : path.endsWith('/content') ? { conversationMessageId: message.id, textBody: message.previewText, attachments: [] }
+        : path.endsWith('/messages') ? [message] : [conversation]
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
   await page.route('**/receiving-management/accounts', route => route.fulfill({ json: { code: 200, ok: true, data: [], message: '' } }))
@@ -71,6 +75,15 @@ for (const width of [1440, 390]) {
     const expand = composer.getByRole('button').filter({ hasText: 'keyboard_arrow_up' })
     const collapse = composer.getByRole('button').filter({ hasText: 'keyboard_arrow_down' })
     await expect(body).toBeFocused()
+    await expect(composer.locator('.mail-reply-editor__send')).toBeEnabled()
+    await expect(composer.locator('.q-btn-toggle')).toHaveCount(0)
+    const quote = composer.locator('.reply-composer__quote')
+    await expect(quote).toContainText(message.subject)
+    expect(await quote.locator('.ellipsis').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+    const quoteBox = await quote.boundingBox()
+    const subjectBox = await composer.locator('.mail-subject input').boundingBox()
+    expect(quoteBox!.x + quoteBox!.width).toBeLessThan(subjectBox!.x)
+    expect(subjectBox!.y).toBeLessThan(quoteBox!.y + quoteBox!.height)
     await expect(expand.locator('xpath=following-sibling::*[1]')).toHaveText('keyboard_arrow_down')
     const initialHeight = await expectEditorFillsReplyPanel(composer)
     for (const character of 'Reply') {
@@ -103,6 +116,29 @@ for (const width of [1440, 390]) {
     }).toPass({ timeout: 3000 })
   })
 }
+
+test('Inbox group reply previews each mode and can locate and remove the quote', async ({ authPage: page }) => {
+  const card = await openFixtureConversation(page, true)
+  await card.getByText('reply', { exact: true }).click()
+  const composer = page.locator('.reply-composer')
+  const toggle = composer.locator('.q-btn-toggle')
+  await toggle.getByRole('button', { name: /^(回复|Reply)$/i }).hover()
+  const tooltip = page.getByRole('tooltip').filter({ hasText: 'contact@example.test' })
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).not.toContainText('copy@example.test')
+  const replyAll = toggle.getByRole('button', { name: /^(回复全部|Reply all)$/i })
+  await replyAll.hover()
+  await expect(page.getByRole('tooltip').filter({ hasText: 'copy@example.test' })).toContainText('contact@example.test')
+  await replyAll.click()
+  await expect(replyAll).toHaveAttribute('aria-pressed', 'true')
+
+  const quote = composer.locator('.reply-composer__quote')
+  await quote.locator('.ellipsis').click()
+  await expect(card.getByText('expand_less', { exact: true })).toBeVisible()
+  await quote.getByRole('button', { name: /取消引用|Remove quote/i }).click()
+  await expect(quote).toHaveCount(0)
+  await expect(replyAll).toHaveAttribute('aria-pressed', 'true')
+})
 
 test('New Inbox mail applies template variables only after confirmation', async ({ authPage: page }) => {
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {

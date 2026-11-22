@@ -12,15 +12,29 @@
     <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement"
       class="reply-composer__panel q-pa-sm">
       <MailReplyEditor ref="replyEditor" v-model:subject="draftSubject" v-model:html-body="draftBody"
-        :is-sending="isSending" full-height @submit="onSend">
+        :is-sending="isSending" :send-disabled="selectedRecipients.length === 0"
+        :send-tooltip="selectedRecipients.length ? selectedRecipients : undefined" full-height @submit="onSend">
+        <template #before-subject>
+          <q-chip v-if="quotedMessage" class="reply-composer__quote q-ml-none" dense clickable removable
+            color="primary" text-color="white" icon="format_quote" :aria-label="quoteActionLabel"
+            :remove-aria-label="t('pages.receivingManagement.removeQuote')"
+            @click="onViewQuotedMessage" @remove="onRemoveQuote">
+            <span class="ellipsis">{{ quoteSubject }}</span>
+            <AsyncTooltip :tooltip="quoteSubject" />
+          </q-chip>
+        </template>
         <template #actions>
-          <template v-if="quotedMessage">
-            <CommonBtn icon="visibility" flat :tooltip="t('pages.receivingManagement.viewQuotedMessage')"
-              @click="onViewQuotedMessage" />
-            <CommonBtn icon="remove_circle_outline" flat :tooltip="t('pages.receivingManagement.removeQuote')"
-              @click="onRemoveQuote" />
+          <q-btn-toggle v-if="canReplyAll" v-model="replyMode" dense unelevated toggle-color="primary" :options="replyOptions">
+            <template #reply><AsyncTooltip :tooltip="replyAddresses" /></template>
+            <template #reply-all><AsyncTooltip :tooltip="replyAllAddresses" /></template>
+          </q-btn-toggle>
+          <template v-else-if="replyRecipientsFailed">
+            <span role="status">{{ t('pages.receivingManagement.replyRecipientsUnavailable') }}</span>
+            <CommonBtn icon="refresh" flat :tooltip="t('global.retry')" @click="recipientLoadAttempt++" />
           </template>
-          <q-btn-toggle v-model="replyMode" dense flat toggle-color="primary" :options="replyOptions" />
+          <span v-else-if="replyRecipients && !selectedRecipients.length" role="status">
+            {{ t('pages.receivingManagement.noReplyRecipients') }}
+          </span>
           <CommonBtn icon="article" flat :tooltip="t('pages.receivingManagement.insertTemplate')"
             @click="onInsertTemplate" />
           <CommonBtn icon="keyboard_arrow_up" flat :disable="isFullHeight"
@@ -36,13 +50,15 @@
 
 <script setup lang="ts">
 import { morph } from 'quasar'
+import AsyncTooltip from 'src/components/asyncTooltip/AsyncTooltip.vue'
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import MailReplyEditor from 'src/components/mailMessage/MailReplyEditor.vue'
 import { createManualQuoteHtml, createReplySubject, hasEditorContent } from 'src/components/mailMessage/mailReplyContent'
 import { useMailMessageDraftCache } from 'src/components/mailMessage/useMailMessageDraftCache'
 import TemplatePickerDialog from './TemplatePickerDialog.vue'
 import { createFullMessageQuoteHtml } from './mailQuote'
-import { getMailContent, MailReplyMode, sendMailConversationMessage, type IMailConversation, type IMailMessage } from 'src/api/mailConversation'
+import { getMailContent, getMailReplyRecipients, MailReplyMode, sendMailConversationMessage } from 'src/api/mailConversation'
+import type { IMailConversation, IMailMessage, IMailReplyRecipients } from 'src/api/mailConversation'
 import { showComponentDialog, notifyError, notifySuccess } from 'src/utils/dialog'
 import { useI18n } from 'vue-i18n'
 
@@ -86,10 +102,40 @@ const hasAppliedTemplate = ref(false)
 const isSending = ref(false)
 const isFullHeight = ref(false)
 const replyDraftCache = useMailMessageDraftCache(copyReplyDraft)
+const replyRecipients = ref<IMailReplyRecipients>()
+const replyRecipientsFailed = ref(false)
+const recipientLoadAttempt = ref(0)
+const replyAddresses = computed(() => replyRecipients.value?.reply.map(address => address.email) ?? [])
+const replyAllAddresses = computed(() => replyRecipients.value?.replyAll.map(address => address.email) ?? [])
+const canReplyAll = computed(() => replyAllAddresses.value.length > replyAddresses.value.length)
+const effectiveReplyMode = computed(() => canReplyAll.value ? replyMode.value : MailReplyMode.Reply)
+const selectedRecipients = computed(() => effectiveReplyMode.value === MailReplyMode.ReplyAll
+  ? replyAllAddresses.value : replyAddresses.value)
+const quoteSubject = computed(() => quotedMessage.value?.subject?.trim() || t('pages.receivingManagement.noSubject'))
+const quoteActionLabel = computed(() => `${t('pages.receivingManagement.viewQuotedMessage')} ${quoteSubject.value}`)
 const replyOptions = computed(() => [
-  { label: t('pages.receivingManagement.reply'), value: MailReplyMode.Reply },
-  { label: t('pages.receivingManagement.replyAll'), value: MailReplyMode.ReplyAll }
+  { label: t('pages.receivingManagement.reply'), value: MailReplyMode.Reply, slot: 'reply' },
+  { label: t('pages.receivingManagement.replyAll'), value: MailReplyMode.ReplyAll, slot: 'reply-all' }
 ])
+
+watch([() => props.conversation.id, activeReplyMessageId, recipientLoadAttempt],
+  async ([conversationId, messageId], _, onCleanup) => {
+    replyRecipients.value = undefined
+    replyRecipientsFailed.value = false
+    if (!messageId) return
+
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const { data } = await getMailReplyRecipients(conversationId, messageId, controller.signal)
+      if (controller.signal.aborted) return
+      replyRecipients.value = data
+      if (!canReplyAll.value) replyMode.value = MailReplyMode.Reply
+    } catch {
+      if (!controller.signal.aborted) replyRecipientsFailed.value = true
+    }
+  }
+)
 async function startReply(message: IMailMessage): Promise<void> {
   saveCurrentReplyDraft()
   activeReplyMessageId.value = message.id
@@ -176,25 +222,29 @@ async function onInsertTemplate() {
 }
 
 async function onSend() {
+  if (isSending.value || !selectedRecipients.value.length) return
   const replyToMessageId = activeReplyMessageId.value
-  if (!replyToMessageId || !draftSubject.value.trim() || !hasEditorContent(draftBody.value)) {
+  const subject = draftSubject.value.trim()
+  if (!replyToMessageId || !subject || !hasEditorContent(draftBody.value)) {
     notifyError(t('pages.receivingManagement.completeReply'))
     return
   }
 
+  const conversationId = props.conversation.id
+  const mode = effectiveReplyMode.value
   isSending.value = true
   try {
     const htmlBody = await createOutgoingHtml()
-    await sendMailConversationMessage(props.conversation.id, {
+    await sendMailConversationMessage(conversationId, {
       replyToMessageId,
-      replyMode: replyMode.value,
-      subject: draftSubject.value.trim(),
+      replyMode: mode,
+      subject,
       htmlBody,
       attachmentFileUsageIds: []
     })
     replyDraftCache.removeDraft(replyToMessageId)
-    replyDraftCache.removeLastMessageId(props.conversation.id, replyToMessageId)
-    clearReplyDraft()
+    replyDraftCache.removeLastMessageId(conversationId, replyToMessageId)
+    if (props.conversation.id === conversationId && activeReplyMessageId.value === replyToMessageId) clearReplyDraft()
     notifySuccess(t('pages.receivingManagement.sent'))
     emit('sent')
   } catch {
@@ -297,6 +347,14 @@ function copyReplyDraft(replyDraft: IReplyDraft): IReplyDraft {
 </script>
 
 <style lang="scss" scoped>
+.reply-composer__quote {
+  min-width: 0;
+  max-width: min(42%, 13rem);
+
+  :deep(.q-chip__content) { min-width: 0; }
+  :deep(.q-chip__icon) { flex: none; }
+}
+
 .reply-composer {
   min-width: 0;
   border-top: 1px solid $grey-4;

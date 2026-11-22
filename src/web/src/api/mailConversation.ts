@@ -33,6 +33,7 @@ export interface IMailContact { id: number, email: string, displayName?: string,
 export interface IReceivingAccount { emailAccountId: number, receivingAccountId: number, email: string, name?: string, protocol: number, status: number, lastSuccessfulSyncAtUtc?: string, lastError?: string, isSupported: boolean }
 export interface IMailConversation { id: number, emailAccountId: number, emailAccount: string, conversationType: MailConversationType, displayTitle: string, lastMessageAtUtc: string, lastMessagePreview?: string, unreadCount: number, participants: IMailContact[] }
 export interface IMailAddress { email: string, displayName?: string }
+export interface IMailReplyRecipients { reply: IMailAddress[], replyAll: IMailAddress[] }
 export interface IMailAttachment { id: number, fileName: string, contentType: string, size?: number, isOutgoingFileUsage: boolean }
 export interface IMailMessage { id: number, direction: MailMessageDirection, subject?: string, previewText?: string, occurredAtUtc: string, isRead: boolean, openedAtUtc?: string, hasServerCopy?: boolean, replyToMessageId?: number, hasThreadReplies: boolean, sendingStatus?: number, from: IMailAddress[], to: IMailAddress[], cc: IMailAddress[], attachments: IMailAttachment[] }
 export interface IMailContent { conversationMessageId: number, htmlBody?: string, textBody?: string, attachments: IMailAttachment[] }
@@ -67,6 +68,12 @@ export function getMailMessages (conversationId: number, params: IMailMessagePag
 export function getMailContent (messageId: number) { return httpClient.get<IMailContent>(`/mail-conversations/messages/${messageId}/content`) }
 export function getMailThreadNeighbors (messageId: number) { return httpClient.get<IMailThreadNeighbors>(`/mail-conversations/messages/${messageId}/thread-neighbors`) }
 export function getMailMessageMetadata (messageId: number) { return httpClient.get<IMailMessageMetadata>(`/mail-conversations/messages/${messageId}/metadata`) }
+/** Loads the server-calculated addresses for both modes of a specific inbox reply. */
+export function getMailReplyRecipients(conversationId: number, messageId: number, signal: AbortSignal) {
+  return httpClient.get<IMailReplyRecipients>(`/mail-conversations/${conversationId}/messages/${messageId}/reply-recipients`, {
+    signal, stopNotifyError: true, timeout: 10000
+  })
+}
 export function markMailConversationRead (conversationId: number) { return httpClient.post(`/mail-conversations/${conversationId}/read`) }
 export function sendMailConversationMessage (conversationId: number, request: ISendMailRequest) { return httpClient.post(`/mail-conversations/${conversationId}/messages`, { data: request }) }
 export function getMailTags () { return httpClient.get<IMailTag[]>('/mail-tags') }

@@ -28,6 +28,33 @@ public sealed class MailConversationSendService(
         CancellationToken cancellationToken = default
     ) => SendCoreAsync(userId, conversationId, null, request, cancellationToken);
 
+    /// <summary>Previews both recipient lists using persisted mail addresses.</summary>
+    public async Task<MailReplyRecipientsDto> GetReplyRecipientsAsync(
+        long userId,
+        long conversationId,
+        long messageId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var ownEmail =
+            await db
+                .MailConversations.AsNoTracking()
+                .Where(x => x.Id == conversationId && x.UserId == userId)
+                .Select(x => x.EmailAccount.Email)
+                .FirstOrDefaultAsync(cancellationToken) ?? throw new KnownException("邮件会话不存在");
+        var message =
+            await db
+                .MailConversationMessages.AsNoTracking()
+                .Include(x => x.IncomingMailMessage)
+                .ThenInclude(x => x!.Addresses)
+                .Include(x => x.SendingItem)
+                .FirstOrDefaultAsync(
+                    x => x.Id == messageId && x.MailConversationId == conversationId,
+                    cancellationToken
+                ) ?? throw new KnownException("回复的邮件不存在");
+        return MailReplyRecipients.Resolve(message, ownEmail);
+    }
+
     public async Task<SendConversationMessageResult> SendTodoBranchAsync(
         long userId,
         long todoTaskId,
@@ -84,7 +111,13 @@ public sealed class MailConversationSendService(
             request.ReplyToMessageId,
             cancellationToken
         );
-        var recipients = ResolveRecipients(conversation, replyTarget, request.ReplyMode);
+        var recipients = todoBranch is null
+            ? ResolveInboxRecipients(
+                replyTarget,
+                conversation.EmailAccount.Email,
+                request.ReplyMode
+            )
+            : ResolveTodoRecipients(conversation, replyTarget, request.ReplyMode);
         if (recipients.Count == 0)
             throw new KnownException("会话中没有可回复的外部联系人");
         var parentHeaders = ResolveParentHeaders(
@@ -207,7 +240,19 @@ public sealed class MailConversationSendService(
                 cancellationToken
             ) ?? throw new KnownException("回复的邮件不存在");
 
-    private static List<UzonMail.DB.SQL.Core.EmailSending.EmailAddress> ResolveRecipients(
+    internal static List<EmailAddress> ResolveInboxRecipients(
+        MailConversationMessage? target,
+        string ownEmail,
+        MailReplyMode mode
+    )
+    {
+        var options = MailReplyRecipients.Resolve(target, ownEmail);
+        return (mode == MailReplyMode.ReplyAll ? options.ReplyAll : options.Reply)
+            .Select(x => new EmailAddress { Email = x.Email, Name = x.DisplayName })
+            .ToList();
+    }
+
+    private static List<EmailAddress> ResolveTodoRecipients(
         MailConversation conversation,
         MailConversationMessage? replyTarget,
         MailReplyMode replyMode
