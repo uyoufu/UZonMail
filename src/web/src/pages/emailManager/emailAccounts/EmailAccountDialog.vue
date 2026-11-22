@@ -27,6 +27,28 @@
                   dense
                 />
               </div>
+              <template v-if="isCreatingBasic">
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model.trim="sharedCredentials.loginName"
+                    :label="t('accountManagement.loginName')"
+                    hide-bottom-space
+                    outlined
+                    dense
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="sharedCredentials.password"
+                    :label="t('accountManagement.password')"
+                    hide-bottom-space
+                    type="password"
+                    outlined
+                    dense
+                    :rules="sharedPasswordRules"
+                  />
+                </div>
+              </template>
               <div class="col-12 col-sm-6">
                 <q-input v-model.trim="form.description" :label="t('accountManagement.description')" outlined dense />
               </div>
@@ -43,6 +65,7 @@
               <q-tab-panel :name="EmailAccountTab.Sender" class="q-pa-sm">
                 <SmtpEmailAccountSettings
                   v-model:sender="form.sender"
+                  :show-login-fields="!isCreatingBasic"
                   :password-label="smtpPasswordLabel"
                   :host-rules="smtpHostRules"
                   :port-rules="smtpPortRules"
@@ -55,6 +78,7 @@
               <q-tab-panel :name="EmailAccountTab.Receiving" class="q-pa-sm">
                 <ImapEmailAccountSettings
                   v-model:receiving="form.receiving"
+                  :show-login-fields="!isCreatingBasic"
                   :password-label="imapPasswordLabel"
                   :host-rules="imapHostRules"
                   :port-rules="imapPortRules"
@@ -121,8 +145,11 @@ const activeTab = ref(EmailAccountTab.Sender)
 const isSaving = ref(false)
 const {
   form,
+  sharedCredentials,
   isEditing,
   isBasic,
+  isCreatingBasic,
+  sharedPasswordRules,
   smtpPasswordLabel,
   imapPasswordLabel,
   requiredRule,

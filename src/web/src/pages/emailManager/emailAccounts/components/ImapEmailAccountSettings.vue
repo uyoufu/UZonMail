@@ -52,7 +52,7 @@
             @update:model-value="emit('connectionSecurityChanged')"
           />
         </div>
-        <div class="col-12 col-sm-6">
+        <div v-if="props.showLoginFields" class="col-12 col-sm-6">
           <q-input
             v-model.trim="receiving.loginName"
             :label="t('accountManagement.loginName')"
@@ -62,7 +62,7 @@
             @update:model-value="emit('credentialFieldChanged', CredentialField.LoginName)"
           />
         </div>
-        <div class="col-12 col-sm-6">
+        <div v-if="props.showLoginFields" class="col-12 col-sm-6">
           <q-input
             v-model="receiving.password"
             :label="props.passwordLabel"
@@ -111,6 +111,7 @@ defineOptions({ name: 'ImapEmailAccountSettings' })
 
 const receiving = defineModel<IEmailAccountDialogForm['receiving']>('receiving', { required: true })
 const props = defineProps<{
+  showLoginFields: boolean
   passwordLabel: string
   hostRules: EmailAccountFormRule[]
   portRules: EmailAccountFormRule[]

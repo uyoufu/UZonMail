@@ -46,6 +46,7 @@ const defaultPorts: Record<MailProtocolValue, Record<ConnectionSecurityValue, nu
 /** 内聚邮箱账户弹窗的初始化、能力派生、凭据推断和写入映射。 */
 export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOptions) {
   const form = ref(createEmailAccountDialogForm())
+  const sharedCredentials = ref({ loginName: '', password: '' })
   const manuallyChangedFields = {
     [MailProtocol.Smtp]: ref(new Set<CredentialFieldValue>()),
     [MailProtocol.Imap]: ref(new Set<CredentialFieldValue>())
@@ -58,19 +59,29 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
 
   const isEditing = computed(() => options.account.value !== undefined)
   const isBasic = computed(() => options.configurationKind.value === EmailAccountConfigurationKind.Basic)
+  const isCreatingBasic = computed(() => isBasic.value && !isEditing.value)
   const isMicrosoftGraph = computed(() => !isBasic.value)
+  const hasSharedCredentialInput = computed(
+    () => isCreatingBasic.value && Boolean(sharedCredentials.value.loginName || sharedCredentials.value.password)
+  )
+  const smtpCredential = computed(() => resolveCredential(form.value.sender))
+  const imapCredential = computed(() => resolveCredential(form.value.receiving))
   const hasExistingSenderCapability = computed(() => options.account.value?.sender !== undefined)
   const hasExistingSmtpCredential = computed(() => options.account.value?.sender?.hasCredential === true)
   const hasExistingImapCredential = computed(() => options.account.value?.receiving?.hasCredential === true)
-  const hasSmtpChanges = computed(() => manuallyChangedFields[MailProtocol.Smtp].value.size > 0)
-  const hasImapChanges = computed(() => manuallyChangedFields[MailProtocol.Imap].value.size > 0)
+  const hasSmtpChanges = computed(
+    () => hasSharedCredentialInput.value || manuallyChangedFields[MailProtocol.Smtp].value.size > 0
+  )
+  const hasImapChanges = computed(
+    () => hasSharedCredentialInput.value || manuallyChangedFields[MailProtocol.Imap].value.size > 0
+  )
   const hasSmtpServer = computed(() => Boolean(form.value.sender.host.trim()))
   const hasImapServer = computed(() => Boolean(form.value.receiving.host.trim()))
   const isSmtpCredentialComplete = computed(() =>
-    isCredentialComplete(form.value.sender, hasExistingSmtpCredential.value)
+    isCredentialComplete(smtpCredential.value, hasExistingSmtpCredential.value)
   )
   const isImapCredentialComplete = computed(() =>
-    isCredentialComplete(form.value.receiving, hasExistingImapCredential.value)
+    isCredentialComplete(imapCredential.value, hasExistingImapCredential.value)
   )
   const isSenderEnabled = computed(() =>
     isMicrosoftGraph.value
@@ -96,6 +107,9 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
   )
 
   const requiredRule = (value: unknown) => Boolean(value) || translateGlobal('required')
+  const sharedPasswordRules = computed(() =>
+    shouldValidateSmtpDraft.value || shouldValidateImapDraft.value ? [requiredRule] : []
+  )
   const smtpHostRules = computed(() => (shouldValidateSmtpDraft.value ? [requiredRule] : []))
   const smtpPortRules = computed(() => (shouldValidateSmtpDraft.value ? [validPortRule] : []))
   const smtpPasswordRules = computed(() =>
@@ -125,6 +139,10 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
   onScopeDispose(() => onEmailGuess.cancel())
 
   if (isBasic.value && isEmail(form.value.email)) void guessProtocolCredentials(form.value.email)
+
+  function resolveCredential(credential: IProtocolCredentialForm): IProtocolCredentialForm {
+    return isCreatingBasic.value ? { ...credential, ...sharedCredentials.value } : credential
+  }
 
   function initializeForm() {
     form.value = createEmailAccountDialogForm()
@@ -180,7 +198,11 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
     guess: IProtocolCredentialRecommendation
   ) {
     const changedFields = manuallyChangedFields[protocol]
-    if (!changedFields.value.has(CredentialField.Host) || !credential.host.trim()) credential.host = guess.host
+    // 新建 Basic 时，手动清空 SMTP 主机表示只配置收件。
+    const canReplaceEmptyHost = !isCreatingBasic.value || protocol !== MailProtocol.Smtp
+    if (!changedFields.value.has(CredentialField.Host) || (canReplaceEmptyHost && !credential.host.trim())) {
+      credential.host = guess.host
+    }
     if (!changedFields.value.has(CredentialField.Port) || !isValidPort(credential.port)) credential.port = guess.port
     if (!changedFields.value.has(CredentialField.ConnectionSecurity)) {
       credential.connectionSecurity = guess.connectionSecurity
@@ -226,12 +248,12 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
         proxyId: form.value.sender.proxyId ?? undefined,
         maxSendCountPerDay: Number(form.value.sender.maxSendCountPerDay) || 0,
         replyToEmails: form.value.sender.replyToEmails || undefined,
-        smtpCredential: shouldWriteSmtpCredential.value ? toCredentialWrite(form.value.sender) : undefined
+        smtpCredential: shouldWriteSmtpCredential.value ? toCredentialWrite(smtpCredential.value) : undefined
       },
       receiving: {
         isEnabled: isReceivingEnabled.value,
         contentRetentionDays: Math.max(1, Number(form.value.receiving.contentRetentionDays) || 30),
-        imapCredential: shouldWriteImapCredential.value ? toCredentialWrite(form.value.receiving) : undefined
+        imapCredential: shouldWriteImapCredential.value ? toCredentialWrite(imapCredential.value) : undefined
       },
       microsoftGraphApplication:
         isMicrosoftGraph.value && shouldSendMicrosoftGraphApplication.value
@@ -247,8 +269,11 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
 
   return {
     form,
+    sharedCredentials,
     isEditing,
     isBasic,
+    isCreatingBasic,
+    sharedPasswordRules,
     isMicrosoftGraph,
     shouldSendMicrosoftGraphApplication,
     smtpPasswordLabel,
