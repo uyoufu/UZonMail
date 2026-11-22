@@ -1,4 +1,4 @@
-import { defineBoot } from '#q-app/wrappers'
+import { defineBoot } from '#q-app'
 import type { LogLevelNames } from 'loglevel';
 import log from 'loglevel'
 
@@ -14,7 +14,7 @@ declare global {
  */
 export default defineBoot(() => {
   // 设置日志级别
-  const logLevel = (process.env.LOG_LEVEL || 'info') as LogLevelNames
+  const logLevel = (import.meta.env.LOG_LEVEL || 'info') as LogLevelNames
   console.log('[logger] log level is set to', logLevel)
   log.setLevel(logLevel)
 

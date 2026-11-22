@@ -129,7 +129,10 @@ describe('EmailAccountDialog', () => {
     ])
 
     await enterEmailAndWaitForServerGuess(wrapper)
-    await getInput(wrapper, loginName).setValue(' shared-login ')
+    const loginInput = getInput(wrapper, loginName)
+    await loginInput.setValue(' shared-login ')
+    await loginInput.trigger('blur')
+    await vi.advanceTimersByTimeAsync(0)
     expect(getInput(wrapper, password).attributes('type')).toBe('password')
     await getInput(wrapper, password).setValue(' shared-password ')
     expect(wrapper.findAll('input[type="password"]')).toHaveLength(1)

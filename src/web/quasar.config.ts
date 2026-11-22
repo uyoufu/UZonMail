@@ -1,9 +1,7 @@
 // Configuration for your app
 // https://v2.quasar.dev/quasar-cli-vite/quasar-config-js
 
-import { defineConfig } from '#q-app/wrappers'
-
-// import { configure } from 'quasar/wrappers'
+import { defineConfig } from '#q-app'
 import { fileURLToPath } from 'node:url'
 
 // 参考 https://element-plus.org/zh-CN/guide/quickstart.html
@@ -11,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { ElementPlusResolver, QuasarResolver } from 'unplugin-vue-components/resolvers'
 
 // 导入用户配置
-import { useConfig } from 'src/config/index'
+import { useConfig } from './src/config/index'
 
 const BuildWarning = {
   invalidAnnotationCode: 'INVALID_ANNOTATION',
@@ -22,7 +20,7 @@ const chunkSizeWarningLimitKb = 700
 
 // mock:https://github.com/vbenjs/vite-plugin-mock/blob/main/README.zh_CN.md
 export default defineConfig((ctx) => {
-  const userConfig = useConfig(ctx)
+  const userConfig = useConfig(ctx.dev)
 
   return {
     eslint: {
@@ -62,18 +60,25 @@ export default defineConfig((ctx) => {
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/quasar-config-js#build
     build: {
-      // https://quasar.dev/quasar-cli-webpack/handling-process-env/#adding-to-process-env
-      env: {
-        // 本机 mock 地址为: http://127.0.0.1:4523/m1/2361225-0-default
-        // 本机测试地址为: http://localhost:22345/api/v1
-        // BASE_URL: ctx.dev ? 'http://localhost:22345/api/v1' : 'https://api.example.com'
-        BASE_URL: userConfig.baseUrl,
+      alias: {
+        src: ctx.appPaths.srcDir,
+        app: ctx.appPaths.appDir,
+        components: ctx.appPaths.resolve.src('components'),
+        layouts: ctx.appPaths.resolve.src('layouts'),
+        pages: ctx.appPaths.resolve.src('pages'),
+        assets: ctx.appPaths.resolve.src('assets'),
+        boot: ctx.appPaths.resolve.src('boot'),
+        stores: ctx.appPaths.resolve.src('stores')
+      },
+
+      defineEnv: {
+        API_BASE_URL: userConfig.baseUrl,
         LOG_LEVEL: userConfig.logger.level
       },
 
       target: {
         browser: ['es2022', 'firefox115', 'chrome115', 'safari14'],
-        node: 'node20'
+        node: 'node22'
       },
 
       typescript: {
@@ -85,30 +90,26 @@ export default defineConfig((ctx) => {
       vueRouterMode: 'history', // available values: 'hash', 'history'
       // vueRouterBase,
       // vueDevtools,
-      // vueOptionsAPI: false,
+      vueOptionsAPI: true,
 
       // rebuildCache: true, // rebuilds Vite/linter/etc cache on startup
 
       // publicPath: '/',
-      // analyze: true,
-      // env: {},
-      // rawDefine: {}
       // ignorePublicFolder: true,
       // minify: false,
-      // polyfillModulePreload: true,
       // distDir
 
       extendViteConf(viteConf) {
         const viteBuildConfig = viteConf.build ?? {}
-        const rollupOptions = viteBuildConfig.rollupOptions ?? {}
-        const existingOnWarn = rollupOptions.onwarn
+        const rolldownOptions = viteBuildConfig.rolldownOptions ?? {}
+        const existingOnWarn = rolldownOptions.onwarn
 
         viteConf.build = {
           ...viteBuildConfig,
           // 当前两个大包均已按路由懒加载；超过现有最大值约 666 kB 后仍需重新评估拆包策略。
           chunkSizeWarningLimit: chunkSizeWarningLimitKb,
-          rollupOptions: {
-            ...rollupOptions,
+          rolldownOptions: {
+            ...rolldownOptions,
             onwarn(warning, defaultHandler) {
               const normalizedModuleId = warning.id?.replaceAll('\\', '/')
               const isKnownSignalRAnnotationWarning =
@@ -116,7 +117,7 @@ export default defineConfig((ctx) => {
                 normalizedModuleId?.endsWith(BuildWarning.signalRUtilsPath) === true &&
                 warning.message.includes(BuildWarning.pureAnnotation)
 
-              // SignalR 发布产物中的注解位置不被 Rollup 识别，Rollup 会安全移除该注解且不改变运行逻辑。
+              // SignalR 发布产物中的此处注解可由打包器忽略。
               if (isKnownSignalRAnnotationWarning) return
 
               if (existingOnWarn) {

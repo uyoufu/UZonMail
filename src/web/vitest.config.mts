@@ -1,14 +1,14 @@
-import { defineConfig, type UserConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import { fileURLToPath } from 'node:url'
-import type { InlineConfig } from 'vitest'
 import vue from '@vitejs/plugin-vue'
 import { quasar, transformAssetUrls } from '@quasar/vite-plugin'
 import tsconfigPaths from 'vite-tsconfig-paths'
 
-const config = {
+export default defineConfig({
   resolve: {
     alias: {
-      src: fileURLToPath(new URL('./src', import.meta.url))
+      src: fileURLToPath(new URL('./src', import.meta.url)),
+      '#q-app': '@quasar/app-vite'
     },
     dedupe: ['vue', 'vue-i18n', 'vitest', '@vue/test-utils']
   },
@@ -33,11 +33,8 @@ const config = {
       template: { transformAssetUrls }
     }),
     quasar({
-      sassVariables: 'src/quasar-variables.scss'
+      sassVariables: 'src/css/quasar.variables.scss'
     }),
     tsconfigPaths()
   ]
-} satisfies UserConfig & { test: InlineConfig }
-
-// https://vitejs.dev/config/
-export default defineConfig(config)
+})

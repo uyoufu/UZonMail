@@ -60,18 +60,9 @@ const option = ref({
   fixedNumber: [1, 1]
 })
 
-const cropperRef = ref<InstanceType<typeof VueCropper>>()
-function getBlobDataFromCropper (): Promise<Blob> {
-  const promise = new Promise<Blob>(resolve => {
-    cropperRef.value!.getCropBlob((data: Blob) => {
-      resolve(data)
-    })
-  })
-  return promise
-}
-async function onOkClick () {
-  const blob = await getBlobDataFromCropper()
-  onDialogOK(blob)
+const cropperRef = ref<{ getCropBlob: (onBlobReady: (data: Blob) => void) => void }>()
+function onOkClick() {
+  cropperRef.value?.getCropBlob(onDialogOK)
 }
 </script>
 

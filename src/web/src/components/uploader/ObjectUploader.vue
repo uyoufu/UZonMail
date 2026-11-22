@@ -117,7 +117,7 @@ function factoryFn(files: readonly IObsUploadedFile[]): Promise<QUploaderFactory
   return new Promise((resolve) => {
     // Retrieve JWT token from your store.
     const token = userInfoStore.token
-    const uploadUrl = `${appConfig.baseUrl || process.env.BASE_URL}${appConfig.api}/file/upload-file-object`
+    const uploadUrl = `${appConfig.baseUrl || import.meta.env.API_BASE_URL}${appConfig.api}/file/upload-file-object`
     const result: QUploaderFactoryObject = {
       url: uploadUrl,
       method: 'POST',

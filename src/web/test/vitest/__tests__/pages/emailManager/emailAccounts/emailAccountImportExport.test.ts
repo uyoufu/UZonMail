@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { i18n } from 'src/boot/i18n'
 import { ConnectionSecurity } from 'src/api/accountEnums'
 import {
@@ -12,10 +12,6 @@ import {
   mapLocalizedEmailAccountRows,
   parseTextEmailAccountRows
 } from 'src/pages/emailManager/emailAccounts/emailAccountImportExport'
-
-vi.mock('#q-app/wrappers', () => ({
-  defineBoot: <T>(bootCallback: T): T => bootCallback
-}))
 
 const initialLocale = i18n.global.locale.value
 

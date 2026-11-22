@@ -1,4 +1,4 @@
-import { store } from 'quasar/wrappers'
+import { defineStore } from '#q-app'
 import { createPinia } from 'pinia'
 import type { Router } from 'vue-router'
 
@@ -9,7 +9,7 @@ import type { Router } from 'vue-router'
  */
 declare module 'pinia' {
   export interface PiniaCustomProperties {
-    readonly router: Router;
+    readonly router: Router
   }
 }
 
@@ -22,7 +22,7 @@ declare module 'pinia' {
  * with the Store instance.
  */
 
-export default store((/* { ssrContext } */) => {
+export default defineStore((/* { ssrContext } */) => {
   const pinia = createPinia()
 
   // You can add Pinia plugins here
@@ -30,3 +30,4 @@ export default store((/* { ssrContext } */) => {
 
   return pinia
 })
+

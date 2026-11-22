@@ -1,13 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { QChip } from 'quasar'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { i18n } from 'src/boot/i18n'
 import StatusChip from 'src/components/statusChip/StatusChip.vue'
 import type { IStatusChipItem, StatusChipValue } from 'src/components/statusChip/types'
-
-vi.mock('#q-app/wrappers', () => ({
-  defineBoot: <T>(bootCallback: T): T => bootCallback
-}))
 
 const initialLocale = i18n.global.locale.value
 

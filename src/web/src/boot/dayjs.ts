@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
-import { defineBoot } from '#q-app/wrappers'
+import { defineBoot } from '#q-app'
 import logger from 'loglevel'
 
 export default defineBoot(() => {

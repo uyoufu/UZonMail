@@ -3,6 +3,9 @@
 A app for sending emails
 
 ## Install the dependencies
+
+Use Node.js 22.22+ on the 22.x line or Node.js 24 LTS, and Bun 1.3.13.
+
 ```bash
 bun install
 ```
@@ -26,7 +29,7 @@ quasar build
 ```
 
 ### Customize the configuration
-See [Configuring quasar.config.js](https://v2.quasar.dev/quasar-cli-vite/quasar-config-js).
+See [Configuring quasar.config](https://quasar.dev/quasar-cli-vite/quasar-config-file/).
 
 
 ## Docker 容器远程开发
