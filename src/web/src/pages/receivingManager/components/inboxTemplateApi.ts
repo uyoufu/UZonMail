@@ -17,6 +17,9 @@ export function searchInboxTemplates(filter: string, skip: number) {
   return httpClient.get<InboxTemplateOption[]>('/email-template/inbox', { params: { filter, skip } })
 }
 
-export function loadInboxTemplate(id: number, context: InboxTemplateContext, variable?: string) {
-  return httpClient.post<InboxTemplateDetails>('/email-template/' + id + '/inbox-variables', { data: { context, variable } })
+/** Loads content and resolved values, or refreshes one variable when named. */
+export function loadInboxTemplate(id: number, context: InboxTemplateContext, variable?: string, signal?: AbortSignal) {
+  return httpClient.post<InboxTemplateDetails>('/email-template/' + id + '/inbox-variables', {
+    data: { context, variable }, signal
+  })
 }

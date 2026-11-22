@@ -7,6 +7,7 @@ import type * as VueI18nModule from 'vue-i18n'
 import { MailMessageDirection, MailReplyMode, getMailContent, getMailReplyRecipients, sendMailConversationMessage } from 'src/api/mailConversation'
 import type { IMailConversation, IMailMessage } from 'src/api/mailConversation'
 import ReplyComposer from 'src/pages/receivingManager/components/ReplyComposer.vue'
+import MailReplyEditor from 'src/components/mailMessage/MailReplyEditor.vue'
 
 vi.mock('quasar', async (importOriginal) => {
   const quasar = await importOriginal<typeof QuasarModule>()
@@ -189,18 +190,24 @@ describe('ReplyComposer', () => {
     expect(wrapper.find('.q-editor-stub').exists()).toBe(true)
   })
 
-  it('collapses and restores the reply composer without discarding it', async () => {
+  it('restores normal height before collapsing and keeps the edited reply subject and target', async () => {
     const wrapper = mountReplyComposer()
-    const replyComposer = wrapper.vm as unknown as { startReply: (message: IMailMessage) => Promise<void> }
+    await wrapper.vm.startReply(firstMessage)
+    wrapper.getComponent(MailReplyEditor).vm.$emit('update:subject', 'Edited reply subject')
+    await wrapper.get('[data-icon="keyboard_arrow_up"]').trigger('click')
+    expect(wrapper.classes()).toContain('reply-composer--full')
 
-    await replyComposer.startReply(firstMessage)
     await wrapper.get('[data-icon="keyboard_arrow_down"]').trigger('click')
-    await flushPromises()
+    expect(wrapper.classes()).not.toContain('reply-composer--full')
+    expect(wrapper.find('.q-editor-stub').exists()).toBe(true)
+
+    await wrapper.get('[data-icon="keyboard_arrow_down"]').trigger('click')
     expect(wrapper.find('.q-editor-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Edited reply subject')
+    expect(wrapper.vm.replyingMessageId).toBe(firstMessage.id)
 
     await wrapper.get('[data-icon="reply"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('.q-editor-stub').exists()).toBe(true)
+    expect(wrapper.getComponent(MailReplyEditor).props('subject')).toBe('Edited reply subject')
   })
 
   it('restores drafts by reply target and sends using that message ID', async () => {

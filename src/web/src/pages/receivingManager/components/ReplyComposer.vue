@@ -4,8 +4,13 @@
     'reply-composer--full': isFullHeight
   }">
     <div v-if="replyComposerState === ReplyComposerState.collapsed" ref="collapsedReplyElement"
-      class="row justify-end q-pa-sm">
+      class="row no-wrap items-center q-pa-sm">
+      <span class="col ellipsis text-weight-medium q-mr-sm">
+        {{ collapsedReplySubject }}
+        <AsyncTooltip :tooltip="collapsedReplySubject" :cache="false" />
+      </span>
       <CommonBtn icon="reply" flat color="primary" :tooltip="t('pages.receivingManagement.reply')"
+        :aria-label="t('pages.receivingManagement.reply')"
         @click="onRestoreReply" />
     </div>
 
@@ -15,18 +20,23 @@
         :is-sending="isSending" :send-disabled="selectedRecipients.length === 0"
         :send-tooltip="selectedRecipients.length ? selectedRecipients : undefined" full-height @submit="onSend">
         <template #before-subject>
-          <q-chip v-if="quotedMessage" class="reply-composer__quote q-ml-none" dense clickable removable
-            color="primary" text-color="white" icon="format_quote" :aria-label="quoteActionLabel"
-            :remove-aria-label="t('pages.receivingManagement.removeQuote')"
-            @click="onViewQuotedMessage" @remove="onRemoveQuote">
+          <q-chip v-if="quotedMessage" class="reply-composer__quote q-ml-none" dense clickable removable color="primary"
+            text-color="white" icon="format_quote" :aria-label="quoteActionLabel"
+            :remove-aria-label="t('pages.receivingManagement.removeQuote')" @click="onViewQuotedMessage"
+            @remove="onRemoveQuote">
             <span class="ellipsis">{{ quoteSubject }}</span>
             <AsyncTooltip :tooltip="quoteSubject" />
           </q-chip>
         </template>
         <template #actions>
-          <q-btn-toggle v-if="canReplyAll" v-model="replyMode" dense unelevated toggle-color="primary" :options="replyOptions">
-            <template #reply><AsyncTooltip :tooltip="replyAddresses" /></template>
-            <template #reply-all><AsyncTooltip :tooltip="replyAllAddresses" /></template>
+          <q-btn-toggle v-if="canReplyAll" v-model="replyMode" dense unelevated toggle-color="primary"
+            :options="replyOptions">
+            <template #reply>
+              <AsyncTooltip :tooltip="replyAddresses" />
+            </template>
+            <template #reply-all>
+              <AsyncTooltip :tooltip="replyAllAddresses" />
+            </template>
           </q-btn-toggle>
           <template v-else-if="replyRecipientsFailed">
             <span role="status">{{ t('pages.receivingManagement.replyRecipientsUnavailable') }}</span>
@@ -94,7 +104,10 @@ const replyComposerElement = ref<HTMLElement>()
 const collapsedReplyElement = ref<HTMLElement>()
 const replyComposerState = ref<ReplyComposerState>(ReplyComposerState.hidden)
 const activeReplyMessageId = ref<number>()
+const replyingMessageId = computed(() => replyComposerState.value === ReplyComposerState.hidden
+  ? undefined : activeReplyMessageId.value)
 const draftSubject = ref('')
+const collapsedReplySubject = computed(() => draftSubject.value.trim() || t('pages.receivingManagement.noSubject'))
 const draftBody = ref('')
 const replyMode = ref(MailReplyMode.Reply)
 const quotedMessage = ref<IMailMessage>()
@@ -159,7 +172,10 @@ async function insertManualQuote(message: IMailMessage, selectedText: string): P
 }
 
 function onCollapseReply() {
-  isFullHeight.value = false
+  if (isFullHeight.value) {
+    isFullHeight.value = false
+    return
+  }
   morphReplyComposer(ReplyComposerState.collapsed)
 }
 
@@ -319,7 +335,7 @@ function onMessageRemoved(messageId: number) {
   if (quotedMessage.value?.id === messageId) onRemoveQuote()
 }
 
-defineExpose({ startReply, insertManualQuote, onMessageRemoved })
+defineExpose({ startReply, insertManualQuote, onMessageRemoved, replyingMessageId })
 
 /** Restores the last mail-targeted draft used in a conversation, if it still exists. */
 function restoreConversationReplyDraft(conversationId: number): void {
@@ -351,8 +367,13 @@ function copyReplyDraft(replyDraft: IReplyDraft): IReplyDraft {
   min-width: 0;
   max-width: min(42%, 13rem);
 
-  :deep(.q-chip__content) { min-width: 0; }
-  :deep(.q-chip__icon) { flex: none; }
+  :deep(.q-chip__content) {
+    min-width: 0;
+  }
+
+  :deep(.q-chip__icon) {
+    flex: none;
+  }
 }
 
 .reply-composer {

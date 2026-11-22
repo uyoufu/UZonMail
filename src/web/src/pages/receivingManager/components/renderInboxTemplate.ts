@@ -1,3 +1,5 @@
+import type { InboxTemplateContext, InboxTemplateDetails } from './inboxTemplateApi'
+
 /** Fills saved placeholders as text and removes active content before inserting it in the editor. */
 export function renderInboxTemplate(html: string, values: ReadonlyMap<string, string>): string {
   const escape = (text: string) => text.replace(/[&<>"'{}]/g, char => '&#' + char.charCodeAt(0) + ';')
@@ -21,4 +23,13 @@ export function renderInboxTemplate(html: string, values: ReadonlyMap<string, st
     }
   }
   return document.body.innerHTML
+}
+
+/** Resolves template variable defaults from the API and current mail context. */
+export function resolveInboxTemplateValues(details: InboxTemplateDetails, context: InboxTemplateContext) {
+  const defaults = new Map([
+    ['senderAccount', context.senderEmail], ['senderAccountName', context.senderName],
+    ['recipientContact', context.recipientEmail], ['recipientContactName', context.recipientName]
+  ])
+  return new Map(details.variables.map(name => [name, details.values[name]?.value ?? defaults.get(name) ?? '']))
 }

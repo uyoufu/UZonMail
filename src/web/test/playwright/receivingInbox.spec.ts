@@ -12,15 +12,19 @@ const message = {
   occurredAtUtc: '2026-11-20T00:00:00Z', attachments: [], isRead: true, hasThreadReplies: false,
   from: [{ email: 'contact@example.test' }], to: [{ email: 'sender@example.test' }], cc: [], hasServerCopy: true
 }
+const secondMessage = { ...message, id: 720, subject: 'Another inbox message', occurredAtUtc: '2026-11-20T00:01:00Z' }
 
-async function openFixtureConversation(page: Page, withCopy = false): Promise<Locator> {
+async function openFixtureConversation(page: Page, withCopy = false, withThreadReplies = false): Promise<Locator> {
   const reply = [{ email: 'contact@example.test' }]
   const replyAll = withCopy ? [...reply, { email: 'copy@example.test' }] : reply
+  const firstMessage = { ...message, hasThreadReplies: withThreadReplies }
+  const otherReply = { ...secondMessage, id: 721, subject: 'A later thread reply' }
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {
     const path = new URL(route.request().url()).pathname
     const data = path.endsWith('/reply-recipients') ? { reply, replyAll }
+      : path.endsWith('/thread-neighbors') ? { nextMessages: [secondMessage, otherReply] }
       : path.endsWith('/content') ? { conversationMessageId: message.id, textBody: message.previewText, attachments: [] }
-        : path.endsWith('/messages') ? [message] : [conversation]
+        : path.endsWith('/messages') ? [firstMessage, secondMessage] : [conversation]
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
   await page.route('**/receiving-management/accounts', route => route.fulfill({ json: { code: 200, ok: true, data: [], message: '' } }))
@@ -37,9 +41,20 @@ test('Inbox narrow layout preserves message actions and defaults to local deleti
   const dimensions = await card.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }))
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1)
   await card.getByText(message.previewText).click({ button: 'right' })
+  await expect(page.getByText(/删除邮件|Delete message/)).toHaveCount(0)
+  await card.getByRole('button', { name: /更多操作|More actions/ }).click()
   await page.getByText(/删除邮件|Delete message/).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+})
+
+test('Inbox message actions can navigate to a selected thread reply', async ({ authPage: page }) => {
+  const card = await openFixtureConversation(page, false, true)
+  await card.getByRole('button', { name: /更多操作|More actions/ }).click()
+  await page.getByText(/下一封|Next message/i, { exact: true }).click()
+  await page.getByRole('button', { name: /^Another inbox message / }).click()
+  const targetCard = page.locator('.timeline-message').filter({ hasText: secondMessage.subject })
+  await expect(targetCard.getByRole('button', { name: /折叠邮件|Collapse message/ })).toHaveAttribute('aria-expanded', 'true')
 })
 
 async function expectEditorFillsReplyPanel(composer: Locator): Promise<number> {
@@ -64,11 +79,21 @@ async function expectEditorFillsReplyPanel(composer: Locator): Promise<number> {
   return geometry.composerHeight
 }
 
+async function pasteLongReply(page: Page, body: Locator): Promise<void> {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const longReply = Array.from({ length: 80 }, (_, index) => `Draft line ${index + 1}`).join('\n')
+  await page.evaluate(text => navigator.clipboard.writeText(text), longReply)
+  await body.press('End')
+  await body.press('ControlOrMeta+v')
+  await expect(body).toContainText('Draft line 80')
+  await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+}
+
 for (const width of [1440, 390]) {
   test(`Inbox reply fills its panel and keeps a stable height at ${width}px`, async ({ authPage: page }) => {
     await page.setViewportSize({ width, height: 820 })
     const card = await openFixtureConversation(page)
-    await card.getByText('reply', { exact: true }).click()
+    await card.getByRole('button', { name: /^(回复|Reply)$/ }).click()
 
     const composer = page.locator('.reply-composer')
     const body = composer.locator('.q-editor__content')
@@ -97,18 +122,18 @@ for (const width of [1440, 390]) {
     expect(expandedHeight).toBeGreaterThan(initialHeight)
     await expect(body).toHaveText('Reply')
 
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    const longReply = Array.from({ length: 80 }, (_, index) => `Draft line ${index + 1}`).join('\n')
-    await page.evaluate(text => navigator.clipboard.writeText(text), longReply)
-    await body.press('End')
-    await body.press('ControlOrMeta+v')
-    await expect(body).toContainText('Draft line 80')
-    await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+    await pasteLongReply(page, body)
     expect(await expectEditorFillsReplyPanel(composer)).toBeCloseTo(expandedHeight)
 
     await collapse.click()
+    await expect(expand).toBeEnabled()
+    await expect(body).toContainText('Draft line 80')
+    expect(await expectEditorFillsReplyPanel(composer)).toBeCloseTo(initialHeight)
+    await collapse.click()
     await expect(body).toBeHidden()
-    await composer.getByText('reply', { exact: true }).click()
+    await expect(composer.getByText('Re: ' + message.subject, { exact: true })).toBeVisible()
+    await expect(card.getByRole('status', { name: /正在回复此邮件|Replying to this message/ })).toBeVisible()
+    await composer.getByRole('button', { name: /^(回复|Reply)$/ }).click()
     await expect(expand).toBeEnabled()
     await expect(body).toContainText('Draft line 80')
     await expect(async () => {
@@ -119,7 +144,7 @@ for (const width of [1440, 390]) {
 
 test('Inbox group reply previews each mode and can locate and remove the quote', async ({ authPage: page }) => {
   const card = await openFixtureConversation(page, true)
-  await card.getByText('reply', { exact: true }).click()
+  await card.getByRole('button', { name: /^(回复|Reply)$/ }).click()
   const composer = page.locator('.reply-composer')
   const toggle = composer.locator('.q-btn-toggle')
   await toggle.getByRole('button', { name: /^(回复|Reply)$/i }).hover()
@@ -134,13 +159,19 @@ test('Inbox group reply previews each mode and can locate and remove the quote',
 
   const quote = composer.locator('.reply-composer__quote')
   await quote.locator('.ellipsis').click()
-  await expect(card.getByText('expand_less', { exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: /折叠邮件|Collapse message/ })).toHaveAttribute('aria-expanded', 'true')
   await quote.getByRole('button', { name: /取消引用|Remove quote/i }).click()
   await expect(quote).toHaveCount(0)
   await expect(replyAll).toHaveAttribute('aria-pressed', 'true')
+  const otherCard = page.locator('.timeline-message').filter({ hasText: secondMessage.subject })
+  const replying = { name: /正在回复此邮件|Replying to this message/ }
+  await expect(card.getByRole('status', replying)).toBeVisible()
+  await otherCard.getByRole('button', { name: /^(回复|Reply)$/ }).click()
+  await expect(card.getByRole('status', replying)).toHaveCount(0)
+  await expect(otherCard.getByRole('status', replying)).toBeVisible()
 })
 
-test('New Inbox mail applies template variables only after confirmation', async ({ authPage: page }) => {
+async function openTemplatePicker(page: Page): Promise<{ editor: Locator, picker: Locator }> {
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {
     const path = new URL(route.request().url()).pathname
     const data = path.endsWith('/addresses') ? [{ email: 'new@example.test', tags: [] }]
@@ -148,8 +179,11 @@ test('New Inbox mail applies template variables only after confirmation', async 
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
   await page.route(/\/email-template\//, async route => {
-    const data = route.request().method() === 'GET' ? [{ id: 1, name: 'Welcome template' }]
-      : { content: '<p>Hello {{who}}!</p>', variables: ['who'], values: {} }
+    const data = route.request().method() === 'GET'
+      ? [{ id: 1, name: 'Welcome template' }, { id: 2, name: 'Plain template' }]
+      : route.request().url().includes('/2/')
+        ? { content: '<p>Plain content</p>', variables: [], values: {} }
+        : { content: '<p>Hello {{who}}!</p>', variables: ['who'], values: {} }
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
   await page.route('**/receiving-management/accounts', route => route.fulfill({ json: { code: 200, ok: true, data: [], message: '' } }))
@@ -159,13 +193,40 @@ test('New Inbox mail applies template variables only after confirmation', async 
   const composer = page.getByRole('dialog').filter({ has: page.locator('.q-editor') })
   const editor = composer.locator('.q-editor__content')
   await composer.getByText('article', { exact: true }).click()
-  const template = page.getByRole('dialog').filter({ hasText: 'Welcome template' })
-  await template.getByText('Welcome template').click()
-  await template.getByRole('textbox', { name: 'who' }).fill('Inbox')
-  await expect(editor).toBeEmpty()
-  await template.getByRole('button', { name: /应用模板|Apply template/ }).click()
-  await expect(editor).toContainText('Hello Inbox!')
-})
+  const picker = page.getByRole('dialog').filter({ has: page.getByText('Welcome template', { exact: true }) })
+  return { editor, picker }
+}
+
+async function expectTemplatePreview(page: Page, picker: Locator, name: string, text: string): Promise<void> {
+  await picker.getByRole('button', { name: new RegExp(`(预览模板|Preview template) ${name}`) }).click()
+  const preview = page.getByRole('dialog').filter({ has: page.locator('iframe') })
+  await expect(preview.frameLocator('iframe').getByText(text)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(preview).toHaveCount(0)
+}
+
+for (const width of [1440, 390]) {
+  test(`New Inbox mail previews and applies template variables at ${width}px`, async ({ authPage: page }) => {
+    await page.setViewportSize({ width, height: 820 })
+    const { editor, picker } = await openTemplatePicker(page)
+    const variables = picker.getByText(/模板变量|Template variables/, { exact: true })
+    const apply = picker.getByRole('button', { name: /应用模板|Apply template/ })
+    await expect(variables).toHaveCount(0)
+    await picker.getByText('Plain template', { exact: true }).click()
+    await expect(apply).toBeEnabled()
+    await expect(variables).toHaveCount(0)
+    await picker.getByText('Welcome template', { exact: true }).click()
+    await expect(variables).toBeVisible()
+    const field = picker.getByRole('textbox', { name: 'who' })
+    await field.fill('Inbox')
+    await expectTemplatePreview(page, picker, 'Plain template', 'Plain content')
+    await expect(field).toHaveValue('Inbox')
+    await expectTemplatePreview(page, picker, 'Welcome template', 'Hello Inbox!')
+    await expect(editor).toBeEmpty()
+    await apply.click()
+    await expect(editor).toContainText('Hello Inbox!')
+  })
+}
 
 test('Inbox search APIs return paginated data for the signed-in user', async ({ request, authSession }) => {
   const params = new URLSearchParams({ filter: 'example.test', skip: '0' }).toString()

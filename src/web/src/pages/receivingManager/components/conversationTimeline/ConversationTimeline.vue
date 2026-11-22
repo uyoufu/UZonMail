@@ -13,7 +13,8 @@
         </template>
         <template #default="{ item: message }">
           <TimelineMessage :key="message.id" :conversation="conversation" :message="message"
-            :expanded="expandedMessageIds.has(message.id)" @toggle="onToggleMessage(message.id)"
+            :expanded="expandedMessageIds.has(message.id)" :is-replying="replyComposer?.replyingMessageId === message.id"
+            @toggle="onToggleMessage(message.id)"
             @reply="onStartReply(message)" @navigate="onNavigateToMessage" @body-pointerdown="quoteMenu?.hide()"
             @quote-selection="context => onMailBodyQuoteSelection(message, context)"
             @opened="emit('message-loaded', { ...message, openedAtUtc: new Date().toISOString() })"

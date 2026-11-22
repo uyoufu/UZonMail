@@ -1,35 +1,47 @@
 <template>
-  <q-dialog ref="dialogRef" @hide="onDialogHide">
+  <q-dialog ref="dialogRef" @hide="onDialogHide" :persistent='true'>
     <q-card class="inbox-templates">
       <TitleBar :title="t('pages.receivingManagement.insertTemplate')" @close="onDialogCancel" />
-      <div class="template-columns q-pa-sm">
-        <section class="column q-gutter-y-sm">
+      <div class="template-columns q-pa-sm" :class="{ 'template-columns--with-variables': details?.variables.length }">
+        <section class="column q-gutter-y-sm template-list">
           <q-input v-model="filter" dense outlined clearable hide-bottom-space debounce="250"
             :label="t('pages.receivingManagement.searchTemplate')" />
-          <q-list class="template-scroll" dense>
-            <q-item v-for="option in templates" :key="option.id" clickable :active="option.id === selectedId" @click="onSelect(option.id)">
-              <q-item-section><q-item-label lines="1">{{ option.name }}</q-item-label></q-item-section>
-            </q-item>
-            <q-item v-if="!isLoadingList && !templates.length"><q-item-section>{{ t('pages.receivingManagement.empty') }}</q-item-section></q-item>
+          <q-list class="template-scroll rounded-borders" bordered dense>
+            <div v-for="option in templates" :key="option.id" class="row no-wrap items-center q-pr-xs">
+              <q-item dense class="col" clickable :active="option.id === selectedId" @click="onSelect(option.id)">
+                <q-item-section><q-item-label lines="1">{{ option.name }}</q-item-label></q-item-section>
+              </q-item>
+              <q-spinner v-if="option.id === selectedId && isLoadingDetails" color="primary" size="24px" />
+              <CommonBtn v-else icon="visibility" flat :tooltip="t('pages.receivingManagement.templatePreview')"
+                :aria-label="t('pages.receivingManagement.previewNamedTemplate', { name: option.name })"
+                @click="onPreview(option)" />
+            </div>
+            <q-item dense v-if="!isLoadingList && !templates.length"><q-item-section>{{
+              t('pages.receivingManagement.noTemplates')
+                }}</q-item-section></q-item>
             <CommonBtn v-if="hasMore" flat icon="expand_more" :label="t('pages.receivingManagement.moreTemplates')"
               :loading="isLoadingList" @click="onSearch(true)" />
           </q-list>
         </section>
-        <section class="template-scroll relative-position column q-gutter-y-sm">
-          <q-input v-for="variable in details?.variables" :key="variable" :model-value="values.get(variable)" dense outlined hide-bottom-space
-            :label="variable" :error="failed.has(variable)" @update:model-value="value => onValue(variable, String(value ?? ''))">
-            <template v-if="details?.values[variable]?.isJavaScript" #append>
-              <CommonBtn flat icon="refresh" :loading="refreshing.has(variable)" :tooltip="t('global.retry')" @click="onRefresh(variable)" />
-            </template>
-          </q-input>
-          <iframe v-if="preview" sandbox="" :title="t('pages.receivingManagement.templatePreview')" :srcdoc="previewDocument" />
-          <q-inner-loading :showing="isLoadingDetails" />
-        </section>
+        <q-card v-if="details?.variables.length" flat bordered class="template-scroll">
+          <q-card-section class="q-pa-sm text-subtitle2">
+            {{ t('pages.receivingManagement.templateVariables') }}
+          </q-card-section>
+          <q-card-section class="q-pa-sm q-pt-none column q-gutter-y-sm">
+            <q-input v-for="variable in details.variables" :key="variable" :model-value="values.get(variable)" dense
+              outlined hide-bottom-space :label="variable" :error="failed.has(variable)"
+              @update:model-value="value => onValue(variable, String(value ?? ''))">
+              <template v-if="details.values[variable]?.isJavaScript" #append>
+                <CommonBtn flat icon="refresh" :loading="refreshing.has(variable)" :tooltip="t('global.retry')"
+                  @click="onRefresh(variable)" />
+              </template>
+            </q-input>
+          </q-card-section>
+        </q-card>
       </div>
       <q-card-actions align="right">
-        <CommonBtn flat :label="t('pages.receivingManagement.templatePreview')" :disable="!details" @click="preview = !preview" />
-        <CommonBtn icon="check" :label="t('pages.receivingManagement.applyTemplate')" :disable="!details || refreshing.size > 0"
-          @click="onApply" />
+        <CommonBtn icon="check" :label="t('pages.receivingManagement.applyTemplate')"
+          :disable="!details || refreshing.size > 0" @click="onApply" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -40,7 +52,8 @@ import { useDialogPluginComponent } from 'quasar'
 import TitleBar from 'src/components/windowLike/TitleBar.vue'
 import { t } from 'src/i18n/helpers'
 import { loadInboxTemplate, searchInboxTemplates, type InboxTemplateContext, type InboxTemplateDetails, type InboxTemplateOption } from './inboxTemplateApi'
-import { renderInboxTemplate } from './renderInboxTemplate'
+import { renderInboxTemplate, resolveInboxTemplateValues } from './renderInboxTemplate'
+import { useInboxTemplatePreview } from './useInboxTemplatePreview'
 
 const { context = {} } = defineProps<{ context?: InboxTemplateContext }>()
 defineEmits([...useDialogPluginComponent.emits])
@@ -52,14 +65,15 @@ const values = ref(new Map<string, string>())
 const failed = ref(new Set<string>())
 const refreshing = ref(new Set<string>())
 const selectedId = ref<number>()
-const preview = ref(false)
 const isLoadingList = ref(false)
 const isLoadingDetails = ref(false)
 const hasMore = ref(false)
 let searchSequence = 0
 let selectionSequence = 0
 const rendered = computed(() => details.value ? renderInboxTemplate(details.value.content, values.value) : '')
-const previewDocument = computed(() => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: http: https:; style-src \'unsafe-inline\'">' + rendered.value)
+const selectedPreview = computed(() => details.value && selectedId.value !== undefined
+  ? { id: selectedId.value, html: rendered.value } : undefined)
+const { onPreview } = useInboxTemplatePreview(context, selectedPreview)
 
 async function onSearch(append = false) {
   const sequence = ++searchSequence
@@ -79,18 +93,13 @@ async function onSelect(id: number) {
   const sequence = ++selectionSequence
   selectedId.value = id
   details.value = undefined
-  preview.value = false
   failed.value.clear()
   refreshing.value.clear()
   isLoadingDetails.value = true
   try {
     const { data } = await loadInboxTemplate(id, context)
     if (sequence !== selectionSequence) return
-    const defaults = new Map([
-      ['senderAccount', context.senderEmail], ['senderAccountName', context.senderName],
-      ['recipientContact', context.recipientEmail], ['recipientContactName', context.recipientName]
-    ])
-    values.value = new Map(data.variables.map(name => [name, data.values[name]?.value ?? defaults.get(name) ?? '']))
+    values.value = resolveInboxTemplateValues(data, context)
     failed.value = new Set(data.variables.filter(name => data.values[name]?.failed))
     details.value = data
   } finally {
@@ -128,12 +137,36 @@ onMounted(() => void onSearch())
 </script>
 
 <style lang="scss" scoped>
-.inbox-templates { width: 850px; max-width: 95vw; }
-.template-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
-.template-scroll { max-height: 55vh; overflow: auto; }
-iframe { min-height: 240px; width: 100%; border: 1px solid #ddd; }
+.inbox-templates {
+  width: 850px;
+  max-width: 95vw;
+}
+
+.template-columns {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.template-list .q-item {
+  min-width: 0;
+}
+
+.template-scroll {
+  max-height: 55vh;
+  overflow: auto;
+}
+
+@media (min-width: 601px) {
+  .template-columns--with-variables {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
 @media (max-width: 600px) {
-  .template-columns { grid-template-columns: minmax(0, 1fr); }
-  .template-scroll { max-height: 29vh; }
+  .template-scroll {
+    max-height: 29vh;
+  }
 }
 </style>

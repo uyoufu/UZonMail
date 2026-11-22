@@ -11,23 +11,44 @@
         </div>
         <div class="row items-center no-wrap message-actions">
           <span class="text-caption text-grey-7">{{ formatDate(message.occurredAtUtc) }}</span>
-          <CommonBtn :icon="expanded ? 'expand_less' : 'expand_more'" flat :tooltip="t('pages.receivingManagement.expand')" @click="emit('toggle')" />
-          <CommonBtn icon="reply" flat :tooltip="t('pages.receivingManagement.reply')" @click="emit('reply')" />
-          <q-menu ref="nextMenu" no-parent-event>
-            <q-list dense class="q-pa-xs">
-              <q-item v-for="option in nextOptions" :key="option.id" v-close-popup clickable @click="emit('navigate', option)">
-                <q-item-section><q-item-label lines="1">{{ option.subject }}</q-item-label>
-                  <q-item-label caption>{{ formatDate(option.occurredAtUtc) }}</q-item-label></q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
+          <span v-if="isReplying" class="row" role="status" :aria-label="replyingLabel">
+            <q-spinner-comment color="primary" size="2em" aria-hidden="true" />
+            <q-tooltip>{{ replyingLabel }}</q-tooltip>
+          </span>
+          <CommonBtn :icon="expanded ? 'unfold_less' : 'unfold_more'" flat :tooltip="bodyToggleLabel"
+            :cache-tip="false" :aria-label="bodyToggleLabel" :aria-expanded="expanded" @click="emit('toggle')" />
+          <CommonBtn icon="reply" flat :tooltip="replyLabel" :aria-label="replyLabel" @click="emit('reply')" />
+          <CommonBtn icon="more_vert" flat :tooltip="moreActionsLabel" :aria-label="moreActionsLabel"
+            aria-haspopup="true" :aria-expanded="isActionsMenuOpen">
+            <q-menu v-model="isActionsMenuOpen" @hide="nextOptions = []">
+              <q-list v-if="nextOptions.length" dense class="q-pa-xs">
+                <q-item clickable @click="nextOptions = []">
+                  <q-item-section avatar><q-icon name="arrow_back" /></q-item-section>
+                  <q-item-section>{{ moreActionsLabel }}</q-item-section>
+                </q-item>
+                <q-item v-for="option in nextOptions" :key="option.id" v-close-popup clickable
+                  @click="emit('navigate', option)">
+                  <q-item-section>
+                    <q-item-label lines="1">{{ option.subject || t('pages.receivingManagement.noSubject') }}</q-item-label>
+                    <q-item-label caption>{{ formatDate(option.occurredAtUtc) }}</q-item-label>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+              <q-list v-else dense class="q-pa-xs">
+                <q-item v-for="action in menu" :key="action.name" v-close-popup="action.name !== 'next'"
+                  clickable :disable="action.name === 'next' && isLoadingNext" @click="action.onClick()">
+                  <q-item-section avatar><q-icon :name="action.icon" :color="action.color" /></q-item-section>
+                  <q-item-section :class="action.color && 'text-' + action.color">{{ action.label }}</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
+          </CommonBtn>
         </div>
       </div>
       <div v-if="!expanded" class="q-mt-sm">
         <div class="ellipsis-2-lines summary" tabindex="0" @keydown.enter="emit('toggle')">
           {{ getMessagePreview(message, t('pages.receivingManagement.noPreview')) }}
         </div>
-        <ContextMenu :items="menu" :value="message" />
       </div>
       <MailBody v-else :message-id="message.id" class="q-mt-sm" @loaded="onOpened"
         @body-pointerdown="emit('body-pointerdown')"
@@ -43,7 +64,6 @@
 </template>
 
 <script setup lang="ts">
-import ContextMenu from 'src/components/contextMenu/ContextMenu.vue'
 import MailBody from 'src/components/mailMessage/MailBody.vue'
 import type { IMailBodySelectionContext } from 'src/components/mailMessage/mailBodyInteraction'
 import { getMailThreadNeighbors, MailMessageDirection, markInboxMessageOpened, type IMailConversation, type IMailMessage } from 'src/api/mailConversation'
@@ -52,7 +72,9 @@ import { t } from 'src/i18n/helpers'
 import { getMessageAvatarLabel, getMessagePreview } from '../mailMessagePresentation'
 import { useMessageMenu } from './useMessageMenu'
 
-const props = defineProps<{ conversation: IMailConversation, message: IMailMessage, expanded: boolean }>()
+const props = defineProps<{
+  conversation: IMailConversation, message: IMailMessage, expanded: boolean, isReplying: boolean
+}>()
 const emit = defineEmits<{
   toggle: [], reply: [], navigate: [message: IMailMessage], deleted: [], opened: [],
   'body-pointerdown': [], 'quote-selection': [context: IMailBodySelectionContext]
@@ -61,13 +83,17 @@ const avatar = computed(() => getMessageAvatarLabel(props.message))
 const isOutgoing = computed(() => props.message.direction === MailMessageDirection.Outgoing)
 const opened = ref(false)
 const nextOptions = ref<IMailMessage[]>([])
-const nextMenu = ref<{ show: () => void }>()
+const isActionsMenuOpen = ref(false)
+const isLoadingNext = ref(false)
+const bodyToggleLabel = computed(() => props.expanded
+  ? t('pages.receivingManagement.collapseMessage') : t('pages.receivingManagement.expand'))
+const replyLabel = computed(() => t('pages.receivingManagement.reply'))
+const replyingLabel = computed(() => t('pages.receivingManagement.replyingToMessage'))
+const moreActionsLabel = computed(() => t('pages.receivingManagement.messageActions'))
 
-const menu = useMessageMenu(props.conversation, {
-  toggle: () => emit('toggle'),
-  reply: () => emit('reply'),
-  previous: () => void onNavigate(false),
-  next: () => void onNavigate(true),
+const menu = useMessageMenu(props, {
+  previous: () => onNavigate(false),
+  next: () => onNavigate(true),
   deleted: () => emit('deleted')
 })
 
@@ -79,15 +105,20 @@ async function onOpened() {
 }
 
 async function onNavigate(forward: boolean) {
-  const { data } = await getMailThreadNeighbors(props.message.id)
-  if (forward && data.nextMessages.length > 1) {
-    nextOptions.value = data.nextMessages
-    await nextTick()
-    nextMenu.value?.show()
-    return
+  if (forward) isLoadingNext.value = true
+  try {
+    const { data } = await getMailThreadNeighbors(props.message.id)
+    if (forward && !isActionsMenuOpen.value) return
+    if (forward && data.nextMessages.length > 1) {
+      nextOptions.value = data.nextMessages
+      return
+    }
+    if (forward) isActionsMenuOpen.value = false
+    const target = forward ? data.nextMessages[0] : data.previousMessage
+    if (target) emit('navigate', target)
+  } finally {
+    if (forward) isLoadingNext.value = false
   }
-  const target = forward ? data.nextMessages[0] : data.previousMessage
-  if (target) emit('navigate', target)
 }
 </script>
 
