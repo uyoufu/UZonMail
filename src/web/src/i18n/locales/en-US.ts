@@ -715,7 +715,6 @@ export default {
       reply: 'Reply',
       replyAll: 'Reply all',
       replyTo: 'Reply-To',
-      restoreReplyHeight: 'Restore reply height',
       search: 'Search contacts or conversations',
       searchTemplate: 'Search templates by name',
       selectConversation: 'Select a conversation',

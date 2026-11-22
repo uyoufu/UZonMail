@@ -710,7 +710,6 @@ export default {
       reply: '回复',
       replyAll: '回复全部',
       replyTo: '回复地址',
-      restoreReplyHeight: '恢复回复区高度',
       search: '搜索联系人或会话',
       searchTemplate: '按名称搜索模板',
       selectConversation: '选择一个会话开始沟通',

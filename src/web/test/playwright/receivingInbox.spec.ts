@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test'
 import { e2eConfig } from './dev.config'
 import { expect, test } from './support/fixtures'
 
@@ -12,8 +13,7 @@ const message = {
   from: [{ email: 'contact@example.test' }], to: [{ email: 'sender@example.test' }], cc: [], hasServerCopy: true
 }
 
-test('Inbox narrow layout preserves message actions and defaults to local deletion', async ({ authPage: page }) => {
-  await page.setViewportSize({ width: 390, height: 820 })
+async function openFixtureConversation(page: Page): Promise<Locator> {
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {
     const path = new URL(route.request().url()).pathname
     const data = path.endsWith('/messages') ? [message] : [conversation]
@@ -24,6 +24,12 @@ test('Inbox narrow layout preserves message actions and defaults to local deleti
   await page.locator('aside').getByText(conversation.displayTitle).click()
   const card = page.locator('.timeline-message').filter({ hasText: message.subject })
   await expect(card).toBeVisible()
+  return card
+}
+
+test('Inbox narrow layout preserves message actions and defaults to local deletion', async ({ authPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 820 })
+  const card = await openFixtureConversation(page)
   const dimensions = await card.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }))
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1)
   await card.getByText(message.previewText).click({ button: 'right' })
@@ -31,6 +37,72 @@ test('Inbox narrow layout preserves message actions and defaults to local deleti
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('checkbox')).not.toBeChecked()
 })
+
+async function expectEditorFillsReplyPanel(composer: Locator): Promise<number> {
+  const geometry = await composer.locator('.q-editor').evaluate(editor => {
+    const replyPanel = editor.closest('.reply-composer')
+    const body = editor.querySelector('.q-editor__content')
+    if (!replyPanel || !body) throw new Error('Reply panel and editor body must be mounted')
+
+    const editorBox = editor.getBoundingClientRect()
+    const composerBox = replyPanel.getBoundingClientRect()
+    const bodyBox = body.getBoundingClientRect()
+    return {
+      composerHeight: composerBox.height,
+      gapBelowEditor: composerBox.bottom - editorBox.bottom,
+      gapBelowBody: editorBox.bottom - bodyBox.bottom
+    }
+  })
+  expect(geometry.gapBelowEditor).toBeGreaterThanOrEqual(0)
+  expect(geometry.gapBelowEditor).toBeLessThanOrEqual(20)
+  expect(geometry.gapBelowBody).toBeGreaterThanOrEqual(0)
+  expect(geometry.gapBelowBody).toBeLessThanOrEqual(2)
+  return geometry.composerHeight
+}
+
+for (const width of [1440, 390]) {
+  test(`Inbox reply fills its panel and keeps a stable height at ${width}px`, async ({ authPage: page }) => {
+    await page.setViewportSize({ width, height: 820 })
+    const card = await openFixtureConversation(page)
+    await card.getByText('reply', { exact: true }).click()
+
+    const composer = page.locator('.reply-composer')
+    const body = composer.locator('.q-editor__content')
+    const expand = composer.getByRole('button').filter({ hasText: 'keyboard_arrow_up' })
+    const collapse = composer.getByRole('button').filter({ hasText: 'keyboard_arrow_down' })
+    await expect(body).toBeFocused()
+    await expect(expand.locator('xpath=following-sibling::*[1]')).toHaveText('keyboard_arrow_down')
+    const initialHeight = await expectEditorFillsReplyPanel(composer)
+    for (const character of 'Reply') {
+      await body.press(character)
+      expect(await expectEditorFillsReplyPanel(composer)).toBeCloseTo(initialHeight)
+    }
+
+    await expand.click()
+    await expect(expand).toBeDisabled()
+    const expandedHeight = await expectEditorFillsReplyPanel(composer)
+    expect(expandedHeight).toBeGreaterThan(initialHeight)
+    await expect(body).toHaveText('Reply')
+
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const longReply = Array.from({ length: 80 }, (_, index) => `Draft line ${index + 1}`).join('\n')
+    await page.evaluate(text => navigator.clipboard.writeText(text), longReply)
+    await body.press('End')
+    await body.press('ControlOrMeta+v')
+    await expect(body).toContainText('Draft line 80')
+    await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+    expect(await expectEditorFillsReplyPanel(composer)).toBeCloseTo(expandedHeight)
+
+    await collapse.click()
+    await expect(body).toBeHidden()
+    await composer.getByText('reply', { exact: true }).click()
+    await expect(expand).toBeEnabled()
+    await expect(body).toContainText('Draft line 80')
+    await expect(async () => {
+      expect(await expectEditorFillsReplyPanel(composer)).toBeCloseTo(initialHeight)
+    }).toPass({ timeout: 3000 })
+  })
+}
 
 test('New Inbox mail applies template variables only after confirmation', async ({ authPage: page }) => {
   await page.route(/\/mail-conversations(?:\/|\?|$)/, async route => {

@@ -1,13 +1,13 @@
 <template>
   <section class="mail-reply-editor q-pa-sm" :class="{ 'mail-reply-editor--full': fullHeight }">
-    <div class="row items-center q-gutter-sm q-mb-sm">
+    <div class="mail-reply-editor__header row items-center q-gutter-sm q-mb-sm">
       <q-input v-model="subject" dense outlined hide-bottom-space class="mail-subject col min-width-0"
         :label="t('pages.receivingManagement.subject')" />
       <div class="row items-center mail-actions"><slot name="actions" /></div>
     </div>
 
     <div class="mail-reply-editor__content relative-position">
-      <q-editor ref="editorRef" v-model="htmlBody" min-height="110px"
+      <q-editor ref="editorRef" v-model="htmlBody" :min-height="fullHeight ? '0' : '110px'"
         :placeholder="t('pages.receivingManagement.writeReply')" :toolbar="editorToolbar" />
       <CommonBtn icon="send" class="mail-reply-editor__send" :loading="isSending"
         :tooltip="t('pages.receivingManagement.send')" @click="emit('submit')" />
@@ -22,6 +22,7 @@ import { useI18n } from 'vue-i18n'
 
 defineProps<{
   isSending: boolean
+  /** Fills the height available inside a column flex container. */
   fullHeight?: boolean
 }>()
 const emit = defineEmits<{
@@ -61,10 +62,28 @@ defineExpose({ focus, insertHtml, captureInsertionPoint })
 .mail-reply-editor { min-width: 0; container-type: inline-size; }
 .mail-actions { min-width: 0; gap: 4px; }
 .mail-subject { flex-basis: 180px; }
-.mail-reply-editor--full { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
-.mail-reply-editor--full .mail-reply-editor__content { flex: 1; min-height: 0; }
-.mail-reply-editor--full :deep(.q-editor) { height: 100%; display: flex; flex-direction: column; }
-.mail-reply-editor--full :deep(.q-editor__content) { flex: 1; overflow: auto; }
+.mail-reply-editor--full {
+  overflow: hidden;
+
+  &,
+  .mail-reply-editor__content,
+  :deep(.q-editor) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .mail-reply-editor__header,
+  :deep(.q-editor__toolbars-container) {
+    flex: 0 0 auto;
+  }
+
+  :deep(.q-editor__content) {
+    flex: 1 1 0;
+    overflow: auto;
+  }
+}
 @container (max-width: 480px) {
   .mail-subject { flex-basis: calc(100% - 8px); }
 }

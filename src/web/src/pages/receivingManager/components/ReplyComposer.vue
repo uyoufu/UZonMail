@@ -1,15 +1,18 @@
 <template>
-  <div class="reply-composer" :class="{ 'reply-composer--full': isFullHeight }">
+  <div class="reply-composer" :class="{
+    'reply-composer--expanded': replyComposerState === ReplyComposerState.expanded,
+    'reply-composer--full': isFullHeight
+  }">
     <div v-if="replyComposerState === ReplyComposerState.collapsed" ref="collapsedReplyElement"
       class="row justify-end q-pa-sm">
       <CommonBtn icon="reply" flat color="primary" :tooltip="t('pages.receivingManagement.reply')"
         @click="onRestoreReply" />
     </div>
 
-    <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement" class="q-pa-sm"
-      :class="{ 'full-height': isFullHeight }">
+    <section v-if="replyComposerState === ReplyComposerState.expanded" ref="replyComposerElement"
+      class="reply-composer__panel q-pa-sm">
       <MailReplyEditor ref="replyEditor" v-model:subject="draftSubject" v-model:html-body="draftBody"
-        :is-sending="isSending" :full-height="isFullHeight" @submit="onSend">
+        :is-sending="isSending" full-height @submit="onSend">
         <template #actions>
           <template v-if="quotedMessage">
             <CommonBtn icon="visibility" flat :tooltip="t('pages.receivingManagement.viewQuotedMessage')"
@@ -17,14 +20,14 @@
             <CommonBtn icon="remove_circle_outline" flat :tooltip="t('pages.receivingManagement.removeQuote')"
               @click="onRemoveQuote" />
           </template>
-          <CommonBtn :icon="isFullHeight ? 'close_fullscreen' : 'open_in_full'" flat
-            :tooltip="t(isFullHeight ? 'pages.receivingManagement.restoreReplyHeight' : 'pages.receivingManagement.expandReplyHeight')"
-            @click="isFullHeight = !isFullHeight" />
           <q-btn-toggle v-model="replyMode" dense flat toggle-color="primary" :options="replyOptions" />
           <CommonBtn icon="article" flat :tooltip="t('pages.receivingManagement.insertTemplate')"
             @click="onInsertTemplate" />
+          <CommonBtn icon="keyboard_arrow_up" flat :disable="isFullHeight"
+            :aria-label="t('pages.receivingManagement.expandReplyHeight')"
+            :tooltip="t('pages.receivingManagement.expandReplyHeight')" @click="isFullHeight = true" />
           <CommonBtn icon="keyboard_arrow_down" flat :tooltip="t('pages.receivingManagement.collapseReply')"
-            @click="onCollapseReply" />
+            :aria-label="t('pages.receivingManagement.collapseReply')" @click="onCollapseReply" />
         </template>
       </MailReplyEditor>
     </section>
@@ -258,6 +261,7 @@ function clearReplyDraft() {
 
 watch(() => props.conversation.id, (conversationId, previousConversationId) => {
   if (previousConversationId !== undefined) saveCurrentReplyDraft(previousConversationId)
+  isFullHeight.value = false
   restoreConversationReplyDraft(conversationId)
 }, { immediate: true })
 
@@ -295,6 +299,22 @@ function copyReplyDraft(replyDraft: IReplyDraft): IReplyDraft {
 <style lang="scss" scoped>
 .reply-composer {
   min-width: 0;
+  border-top: 1px solid $grey-4;
+}
+
+.reply-composer--expanded,
+.reply-composer__panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.reply-composer--expanded {
+  flex: 0 1 240px;
+}
+
+.reply-composer__panel {
+  flex: 1 1 0;
 }
 
 .reply-composer--full {
@@ -306,9 +326,5 @@ function copyReplyDraft(replyDraft: IReplyDraft): IReplyDraft {
 
 body.body--dark .reply-composer--full {
   background: var(--q-dark-page);
-}
-
-.reply-composer {
-  border-top: 1px solid $grey-4;
 }
 </style>

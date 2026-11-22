@@ -51,9 +51,9 @@
         </q-item>
         <CommonBtn v-if="hasMoreAddresses" flat icon="expand_more" :label="t('pages.receivingManagement.moreAddresses')"
           :loading="isLoading" @click="emit('more-addresses')" />
-        <q-item v-for="conversation in conversations" :key="conversation.id" clickable class="border-radius-4 q-mb-xs"
-          :active="conversation.id === selectedConversationId" active-class="bg-blue-1 text-primary"
-          @click="emit('select', conversation)">
+        <q-item v-for="conversation in conversations" :key="conversation.id" clickable
+          class="border-radius-4 conversation-item" :active="conversation.id === selectedConversationId"
+          active-class="bg-blue-1 text-primary" @click="emit('select', conversation)">
           <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="person" /></q-item-section>
           <q-item-section class="min-width-0">
             <q-item-label class="text-weight-medium" lines="1">{{ conversation.displayTitle ||
@@ -151,6 +151,10 @@ function conversationTags(conversation: IMailConversation) {
 aside {
   width: 100%;
   overflow: hidden;
+
+  .conversation-item {
+    padding: 8px 12px;
+  }
 }
 
 .search-bar {
