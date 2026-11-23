@@ -34,11 +34,12 @@
     </div>
     <div class="col height-0 relative-position hover-scroll">
       <q-list dense class="q-px-xs">
-        <q-item-label v-if="addresses.length" header class="q-pa-sm">{{ t('pages.receivingManagement.addresses')
+        <q-item-label v-if="addresses.length" header class="q-pa-sm conversation-item">{{
+          t('pages.receivingManagement.addresses')
         }}</q-item-label>
         <q-item v-for="address in addresses" :key="address.email" class="q-px-sm" clickable
           @click="emit('compose', address)">
-          <q-item-section avatar><q-icon name="edit" /></q-item-section>
+          <q-item-section avatar><q-icon name="alternate_email" color="secondary" /></q-item-section>
           <q-item-section class="min-width-0">
             <q-item-label lines="1">{{ address.name || address.email }}</q-item-label>
             <q-item-label v-if="address.name" lines="1" caption>{{ address.email }}</q-item-label>

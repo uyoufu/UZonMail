@@ -1,7 +1,8 @@
 <template>
-  <div class="relative-position full-width height-300">
+  <div class="relative-position full-width height-300 rounded-borders overflow-hidden">
     <iframe v-if="documentHtml" ref="bodyFrame" :title="t('pages.receivingManagement.mailBody')" :srcdoc="documentHtml"
-      sandbox="allow-popups allow-popups-to-escape-sandbox allow-scripts" class="block full-width full-height no-border bg-white" />
+      sandbox="allow-popups allow-popups-to-escape-sandbox allow-scripts"
+      class="block full-width full-height no-border bg-white" />
     <div v-else-if="loadError" class="full-height column items-center justify-center q-gutter-sm text-grey-7">
       <span class="text-caption">{{ t('pages.receivingManagement.mailBodyLoadFailed') }}</span>
       <CommonBtn icon="refresh" flat :tooltip="t('global.retry')" @click="onRetryLoad" />

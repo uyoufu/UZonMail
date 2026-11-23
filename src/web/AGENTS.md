@@ -149,7 +149,7 @@ export function useReportContextMenu() {
 - 组件事件和动作处理函数使用 `on` 前缀
 - 命名应直接表达意图，方便项目级检索
 
-## 样式
+## UI 风格要求
 
 - 总体风格为卡片式、响应式、无边框的视觉设计
 - 优先使用 flex 布局

@@ -7,7 +7,8 @@
           <q-icon v-if="!message.openedAtUtc && !opened" name="mail_outline" color="primary" size="18px">
             <q-tooltip>{{ t('pages.receivingManagement.notOpened') }}</q-tooltip>
           </q-icon>
-          <span class="ellipsis text-weight-medium">{{ message.subject || t('pages.receivingManagement.noSubject') }}</span>
+          <span class="ellipsis text-weight-medium">{{ message.subject || t('pages.receivingManagement.noSubject')
+          }}</span>
         </div>
         <div class="row items-center no-wrap message-actions">
           <span class="text-caption text-grey-7">{{ formatDate(message.occurredAtUtc) }}</span>
@@ -15,10 +16,12 @@
             <q-spinner-comment color="primary" size="2em" aria-hidden="true" />
             <q-tooltip>{{ replyingLabel }}</q-tooltip>
           </span>
-          <CommonBtn :icon="expanded ? 'unfold_less' : 'unfold_more'" flat :tooltip="bodyToggleLabel"
+          <span class="q-ml-sm"></span>
+          <CommonBtn size="sm" :icon="expanded ? 'unfold_less' : 'unfold_more'" flat :tooltip="bodyToggleLabel"
             :cache-tip="false" :aria-label="bodyToggleLabel" :aria-expanded="expanded" @click="emit('toggle')" />
-          <CommonBtn icon="reply" flat :tooltip="replyLabel" :aria-label="replyLabel" @click="emit('reply')" />
-          <CommonBtn icon="more_vert" flat :tooltip="moreActionsLabel" :aria-label="moreActionsLabel"
+          <CommonBtn size="sm" icon="reply" flat :tooltip="replyLabel" :aria-label="replyLabel"
+            @click="emit('reply')" />
+          <CommonBtn size="sm" icon="more_vert" flat :tooltip="moreActionsLabel" :aria-label="moreActionsLabel"
             aria-haspopup="true" :aria-expanded="isActionsMenuOpen">
             <q-menu v-model="isActionsMenuOpen" @hide="nextOptions = []">
               <q-list v-if="nextOptions.length" dense class="q-pa-xs">
@@ -29,14 +32,15 @@
                 <q-item v-for="option in nextOptions" :key="option.id" v-close-popup clickable
                   @click="emit('navigate', option)">
                   <q-item-section>
-                    <q-item-label lines="1">{{ option.subject || t('pages.receivingManagement.noSubject') }}</q-item-label>
+                    <q-item-label lines="1">{{ option.subject || t('pages.receivingManagement.noSubject')
+                    }}</q-item-label>
                     <q-item-label caption>{{ formatDate(option.occurredAtUtc) }}</q-item-label>
                   </q-item-section>
                 </q-item>
               </q-list>
               <q-list v-else dense class="q-pa-xs">
-                <q-item v-for="action in menu" :key="action.name" v-close-popup="action.name !== 'next'"
-                  clickable :disable="action.name === 'next' && isLoadingNext" @click="action.onClick()">
+                <q-item v-for="action in menu" :key="action.name" v-close-popup="action.name !== 'next'" clickable
+                  :disable="action.name === 'next' && isLoadingNext" @click="action.onClick()">
                   <q-item-section avatar><q-icon :name="action.icon" :color="action.color" /></q-item-section>
                   <q-item-section :class="action.color && 'text-' + action.color">{{ action.label }}</q-item-section>
                 </q-item>
@@ -54,7 +58,8 @@
         @body-pointerdown="emit('body-pointerdown')"
         @quote-selection-contextmenu="context => emit('quote-selection', context)" />
       <div v-if="message.attachments.length" class="row q-mt-sm">
-        <q-chip v-for="attachment in message.attachments" :key="attachment.id" dense square icon="attach_file" class="attachment">
+        <q-chip v-for="attachment in message.attachments" :key="attachment.id" dense square icon="attach_file"
+          class="attachment">
           <span class="ellipsis">{{ attachment.fileName }}</span>
         </q-chip>
       </div>
@@ -123,10 +128,32 @@ async function onNavigate(forward: boolean) {
 </script>
 
 <style scoped lang="scss">
-.timeline-message, .message-heading, .message-subject, .message-actions { gap: 6px; }
-.message-card { flex: 0 1 85%; min-width: 0; overflow: hidden; }
-.message-subject { flex: 1 1 160px; min-width: 0; }
-.message-actions { margin-left: auto; }
-.summary { overflow-wrap: anywhere; }
-.attachment { max-width: 100%; }
+.timeline-message,
+.message-heading,
+.message-subject {
+  gap: 6px;
+}
+
+.message-card {
+  flex: 0 1 85%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.message-subject {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.message-actions {
+  margin-left: auto;
+}
+
+.summary {
+  overflow-wrap: anywhere;
+}
+
+.attachment {
+  max-width: 100%;
+}
 </style>
