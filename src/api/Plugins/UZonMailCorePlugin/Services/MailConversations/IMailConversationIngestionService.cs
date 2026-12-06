@@ -1,3 +1,5 @@
+using UzonMail.CorePlugin.SignalRHubs.Notify;
+
 namespace UzonMail.CorePlugin.Services.MailConversations;
 
 /// <summary>
@@ -5,5 +7,8 @@ namespace UzonMail.CorePlugin.Services.MailConversations;
 /// </summary>
 public interface IMailConversationIngestionService
 {
-    Task IngestAsync(long mailboxMessageId, CancellationToken cancellationToken = default);
+    Task<InboxArrival?> IngestAsync(
+        long mailboxMessageId,
+        CancellationToken cancellationToken = default
+    );
 }

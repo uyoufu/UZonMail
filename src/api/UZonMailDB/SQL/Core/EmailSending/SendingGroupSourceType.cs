@@ -1,4 +1,4 @@
-﻿namespace UzonMail.DB.SQL.Core.EmailSending
+namespace UzonMail.DB.SQL.Core.EmailSending
 {
     public enum SendingGroupSourceType
     {
@@ -7,8 +7,6 @@
         API = 1, // API 创建
 
         ConversationReply = 2,
-
-        TodoFollowUp = 3,
 
         ConversationNew = 4,
     }

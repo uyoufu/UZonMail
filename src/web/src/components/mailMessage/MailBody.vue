@@ -26,7 +26,7 @@ const props = defineProps<{ messageId: number }>()
 const emit = defineEmits<{
   'quote-selection-contextmenu': [context: IMailBodySelectionContext]
   'body-pointerdown': []
-  loaded: []
+  loaded: [content: IMailContent]
 }>()
 const { t } = useI18n()
 const bodyFrame = ref<HTMLIFrameElement>()
@@ -37,16 +37,21 @@ const bodyChannelId = `mail-body-${Date.now()}-${Math.random().toString(36).slic
 const documentHtml = computed(() => content.value ? createDocumentHtml(content.value) : '')
 
 async function loadContent() {
+  const messageId = props.messageId
   isLoading.value = true
   loadError.value = false
+  content.value = undefined
   try {
-    content.value = (await getMailContent(props.messageId)).data
-    emit('loaded')
+    const { data } = await getMailContent(messageId)
+    if (messageId !== props.messageId) return
+    content.value = data
+    emit('loaded', data)
   } catch {
+    if (messageId !== props.messageId) return
     content.value = undefined
     loadError.value = true
   } finally {
-    isLoading.value = false
+    if (messageId === props.messageId) isLoading.value = false
   }
 }
 

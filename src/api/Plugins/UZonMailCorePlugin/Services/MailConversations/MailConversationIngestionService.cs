@@ -2,22 +2,22 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
+using UzonMail.CorePlugin.SignalRHubs.Notify;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailReceiving;
 using UzonMail.DB.SQL.Core.MailConversations;
-using UzonMail.DB.SQL.Core.Todos;
 using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.MailConversations;
 
 /// <summary>
-/// 根据账号、外部参与人和 RFC 引用关系维护会话及待办分支归属。
+/// 根据账号、外部参与人和 RFC 引用关系维护会话。
 /// </summary>
 public sealed class MailConversationIngestionService(SqlContext db)
     : IMailConversationIngestionService,
         IScopedService<IMailConversationIngestionService>
 {
-    public async Task IngestAsync(
+    public async Task<InboxArrival?> IngestAsync(
         long mailboxMessageId,
         CancellationToken cancellationToken = default
     )
@@ -30,7 +30,7 @@ public sealed class MailConversationIngestionService(SqlContext db)
             .Include(x => x.Locations)
             .FirstOrDefaultAsync(x => x.Id == mailboxMessageId, cancellationToken);
         if (mailboxMessage is null)
-            return;
+            return null;
 
         var existingTimelineMessage = await FindExistingTimelineMessageAsync(
             mailboxMessage,
@@ -41,13 +41,13 @@ public sealed class MailConversationIngestionService(SqlContext db)
             existingTimelineMessage.IncomingMailMessageId = mailboxMessage.Id;
             existingTimelineMessage.OccurredAtUtc = ResolveOccurredAt(mailboxMessage);
             await db.SaveChangesAsync(cancellationToken);
-            return;
+            return null;
         }
 
         var emailAccount = mailboxMessage.ReceivingAccount.EmailAccount;
         var participantAddresses = GetExternalParticipants(mailboxMessage, emailAccount.Email);
         if (participantAddresses.Count == 0)
-            return;
+            return null;
 
         var contacts = await GetOrCreateContactsAsync(
             emailAccount.UserId,
@@ -115,10 +115,19 @@ public sealed class MailConversationIngestionService(SqlContext db)
         if (mailboxMessage.Direction == MailMessageDirection.Incoming && !timelineMessage.IsRead)
             conversation.UnreadCount++;
 
-        if (referencedTimelineMessage is not null)
-            await AttachReferencedTodoBranchAsync(referencedTimelineMessage.Id, timelineMessage);
-
         await db.SaveChangesAsync(cancellationToken);
+        return
+            timelineMessage.Direction == MailMessageDirection.Incoming
+            && !timelineMessage.IsRead
+            && !conversation.IsMuted
+            ? new InboxArrival(
+                conversation.Id,
+                timelineMessage.Id,
+                conversation.CustomTitle ?? conversation.DisplayTitle ?? emailAccount.Email,
+                mailboxMessage.Subject,
+                timelineMessage.OccurredAtUtc
+            )
+            : null;
     }
 
     private async Task<MailConversationMessage?> FindExistingTimelineMessageAsync(
@@ -270,28 +279,6 @@ public sealed class MailConversationIngestionService(SqlContext db)
                 }
             );
         }
-    }
-
-    private async Task AttachReferencedTodoBranchAsync(
-        long referencedTimelineMessageId,
-        MailConversationMessage timelineMessage
-    )
-    {
-        var branchId = await db
-            .TodoMailBranchMessages.Where(x =>
-                x.MailConversationMessageId == referencedTimelineMessageId
-            )
-            .Select(x => (long?)x.TodoMailBranchId)
-            .FirstOrDefaultAsync();
-        if (branchId is null)
-            return;
-        db.TodoMailBranchMessages.Add(
-            new TodoMailBranchMessage
-            {
-                TodoMailBranchId = branchId.Value,
-                MailConversationMessage = timelineMessage,
-            }
-        );
     }
 
     private static bool IsSeen(IncomingMailMessage mailboxMessage) =>

@@ -210,16 +210,6 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
           noCache: true
         },
         component: () => import('pages/receivingManager/ReceivingManager.vue')
-      },
-      {
-        name: 'TodoManagement',
-        path: 'todos',
-        meta: {
-          icon: 'checklist',
-          label: 'todoManagement',
-          noCache: true
-        },
-        component: () => import('pages/todoManager/TodoManager.vue')
       }
     ]
   },

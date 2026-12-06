@@ -2814,11 +2814,18 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<long?>("CategoryId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("ConversationType")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomTitle")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("DisplayTitle")
                         .HasMaxLength(500)
@@ -2831,6 +2838,15 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsManuallyUnread")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPinned")
                         .HasColumnType("boolean");
 
                     b.Property<DateTime>("LastMessageAtUtc")
@@ -2856,6 +2872,15 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<int>("UnreadCount")
                         .HasColumnType("integer");
 
@@ -2864,14 +2889,62 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("EmailAccountId");
 
                     b.HasIndex("UserId", "EmailAccountId", "ParticipantSetKey")
                         .IsUnique();
 
-                    b.HasIndex("UserId", "LastMessageAtUtc", "Id");
+                    b.HasIndex("UserId", "CategoryId", "IsPinned", "Priority", "LastMessageAtUtc", "Id");
 
                     b.ToTable("MailConversations", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("MailConversationCategories");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", b =>
@@ -3447,193 +3520,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.HasKey("Id");
 
                     b.ToTable("EmailTemplates");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<string>("BranchSubject")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("ObjectId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("_id");
-
-                    b.Property<long?>("RootSendingItemId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long>("SourceConversationId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long>("TodoTaskId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TodoTaskId")
-                        .IsUnique();
-
-                    b.HasIndex("SourceConversationId", "Id");
-
-                    b.ToTable("TodoMailBranches", (string)null);
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranchMessage", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
-                    b.Property<long>("MailConversationMessageId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ObjectId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("_id");
-
-                    b.Property<long>("TodoMailBranchId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MailConversationMessageId")
-                        .IsUnique();
-
-                    b.HasIndex("TodoMailBranchId", "MailConversationMessageId")
-                        .IsUnique();
-
-                    b.ToTable("TodoMailBranchMessages", (string)null);
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranchSourceMessage", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
-                    b.Property<long>("MailConversationMessageId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ObjectId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("_id");
-
-                    b.Property<long>("TodoMailBranchId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MailConversationMessageId");
-
-                    b.HasIndex("TodoMailBranchId", "MailConversationMessageId")
-                        .IsUnique();
-
-                    b.ToTable("TodoMailBranchSourceMessages", (string)null);
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoTask", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTime?>("CompletedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(10000)
-                        .HasColumnType("character varying(10000)");
-
-                    b.Property<DateTime?>("DueAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ObjectId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("_id");
-
-                    b.Property<long>("OrganizationId")
-                        .HasColumnType("bigint");
-
-                    b.Property<int>("Priority")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<DateTime>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long>("UserId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId", "UpdatedAtUtc", "Id");
-
-                    b.HasIndex("UserId", "Status", "DueAtUtc", "Id");
-
-                    b.ToTable("TodoTasks", (string)null);
                 });
 
             modelBuilder.Entity("DepartmentEmailTemplate", b =>
@@ -4274,11 +4160,18 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversation", b =>
                 {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailAccount", "EmailAccount")
                         .WithMany()
                         .HasForeignKey("EmailAccountId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.Navigation("Category");
 
                     b.Navigation("EmailAccount");
                 });
@@ -4343,63 +4236,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .IsRequired();
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", b =>
-                {
-                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversation", "SourceConversation")
-                        .WithMany()
-                        .HasForeignKey("SourceConversationId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("UzonMail.DB.SQL.Core.Todos.TodoTask", "TodoTask")
-                        .WithOne("MailBranch")
-                        .HasForeignKey("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", "TodoTaskId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.Navigation("SourceConversation");
-
-                    b.Navigation("TodoTask");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranchMessage", b =>
-                {
-                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", "MailConversationMessage")
-                        .WithMany()
-                        .HasForeignKey("MailConversationMessageId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", "TodoMailBranch")
-                        .WithMany("Messages")
-                        .HasForeignKey("TodoMailBranchId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.Navigation("MailConversationMessage");
-
-                    b.Navigation("TodoMailBranch");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranchSourceMessage", b =>
-                {
-                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", "MailConversationMessage")
-                        .WithMany()
-                        .HasForeignKey("MailConversationMessageId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", "TodoMailBranch")
-                        .WithMany("SourceMessages")
-                        .HasForeignKey("TodoMailBranchId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.Navigation("MailConversationMessage");
-
-                    b.Navigation("TodoMailBranch");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", b =>
@@ -4504,18 +4340,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Organization.User", b =>
                 {
                     b.Navigation("UserRoles");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoMailBranch", b =>
-                {
-                    b.Navigation("Messages");
-
-                    b.Navigation("SourceMessages");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Todos.TodoTask", b =>
-                {
-                    b.Navigation("MailBranch");
                 });
 #pragma warning restore 612, 618
         }

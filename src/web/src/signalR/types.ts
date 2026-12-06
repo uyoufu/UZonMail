@@ -19,7 +19,8 @@ export enum UzonMailClientMethods {
   // 发件账户状态变化
   senderAccountStatusChanged,
   // 收件联系人状态变化
-  recipientContactStatusChanged
+  recipientContactStatusChanged,
+  inboxMailReceived
 }
 
 export enum SendingGroupProgressType {

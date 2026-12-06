@@ -33,6 +33,7 @@
 1. 在桌面端 D:\Develop\Personal\UzonMail\src\win-desktop\UzonMailDesktop\WebMessage\HostObjects 中增加一个消息通知的接口，前端可以通过它发送消息通知。桌面端会进行图标闪烁和弹窗提醒。这个模块可以设计成通用的方式，今后可能会增加其它的通知方式，当单击消息时，可以跳转到对应的界面。
 2. 可能需要修改 D:\Develop\Personal\UzonMail\src\web\src\pages\receivingManager\ReceivingManager.vue 路由，让其支持能够通过 query 参数定义到具体的会话和邮件，这样方便用户通过消息跳转到对应的界面；当用户刷新后，应在显示当前的会话所处的状态，而不是恢复为消息跳转时的状态。
 
+
 ## 其它说明
 
 1. 本功能是完全重构版本，未进行发布，不需要考虑数据兼容问题，按整洁的方式进行重构。

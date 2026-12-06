@@ -1,4 +1,4 @@
-import { getMailMessages, type IMailMessage } from 'src/api/mailConversation'
+import { getMailMessageContext, getMailMessages, type IMailMessage } from 'src/api/mailConversation'
 
 /** The fixed number of messages loaded for the newest page and every history page. */
 export const ConversationMessagePageSize = 10
@@ -11,24 +11,46 @@ export function useConversationMessageHistory() {
   const isLoadingInitialMessages = ref(false)
   const isLoadingOlderMessages = ref(false)
   const hasOlderMessages = ref(false)
+  const hasNewerMessages = ref(false)
+  const isLoadingNewerMessages = ref(false)
   let activeConversationId: number | undefined
   let historyGeneration = 0
+  let olderCursor: IMailMessage | undefined
+  let newerCursor: IMailMessage | undefined
 
   /** Replaces the active history with the latest page for a newly selected conversation. */
-  async function loadLatestMessages(conversationId: number): Promise<void> {
+  async function loadLatestMessages(conversationId: number, targetId?: number): Promise<boolean> {
     const requestGeneration = ++historyGeneration
     activeConversationId = conversationId
     messages.value = emptyMessageHistory
+    olderCursor = undefined
+    newerCursor = undefined
     hasOlderMessages.value = false
     isLoadingOlderMessages.value = false
     isLoadingInitialMessages.value = true
+    hasNewerMessages.value = false
+    isLoadingNewerMessages.value = false
 
     try {
+      if (targetId) {
+        const { data: context } = await getMailMessageContext(conversationId, targetId)
+        if (!isActiveRequest(conversationId, requestGeneration)) return false
+        if (context) {
+          messages.value = freezeMessageHistory(context.messages)
+          olderCursor = messages.value[0]
+          newerCursor = messages.value.at(-1)
+          hasOlderMessages.value = context.hasOlder
+          hasNewerMessages.value = context.hasNewer
+          return true
+        }
+      }
       const page = (await getMailMessages(conversationId, { limit: ConversationMessagePageSize })).data
-      if (!isActiveRequest(conversationId, requestGeneration)) return
+      if (!isActiveRequest(conversationId, requestGeneration)) return false
 
       messages.value = freezeMessageHistory(page)
+      olderCursor = messages.value[0]
       hasOlderMessages.value = page.length === ConversationMessagePageSize
+      return !targetId
     } finally {
       if (isActiveRequest(conversationId, requestGeneration)) isLoadingInitialMessages.value = false
     }
@@ -38,7 +60,7 @@ export function useConversationMessageHistory() {
   async function loadOlderMessages(conversationId: number): Promise<void> {
     if (!canLoadOlderMessages(conversationId)) return
 
-    const oldestMessage = messages.value[0]
+    const oldestMessage = olderCursor
     if (!oldestMessage) {
       hasOlderMessages.value = false
       return
@@ -55,9 +77,28 @@ export function useConversationMessageHistory() {
       if (!isActiveRequest(conversationId, requestGeneration)) return
 
       messages.value = freezeMessageHistory([...page, ...messages.value])
+      olderCursor = page[0] ?? olderCursor
       hasOlderMessages.value = page.length === ConversationMessagePageSize
     } finally {
       if (isActiveRequest(conversationId, requestGeneration)) isLoadingOlderMessages.value = false
+    }
+  }
+
+  async function loadNewerMessages(conversationId: number): Promise<void> {
+    const newest = newerCursor
+    if (!hasNewerMessages.value || !newest || isLoadingNewerMessages.value || activeConversationId !== conversationId) return
+    const generation = historyGeneration
+    isLoadingNewerMessages.value = true
+    try {
+      const { data } = await getMailMessages(conversationId, {
+        afterAtUtc: newest.occurredAtUtc, afterId: newest.id, limit: ConversationMessagePageSize
+      })
+      if (!isActiveRequest(conversationId, generation)) return
+      messages.value = freezeMessageHistory([...messages.value, ...data])
+      newerCursor = data.at(-1) ?? newerCursor
+      hasNewerMessages.value = data.length === ConversationMessagePageSize
+    } finally {
+      if (isActiveRequest(conversationId, generation)) isLoadingNewerMessages.value = false
     }
   }
 
@@ -75,6 +116,7 @@ export function useConversationMessageHistory() {
 
     messages.value = freezeMessageHistory([...messages.value, ...latestMessages])
     if (messages.value.length === latestMessages.length) {
+      olderCursor = messages.value[0]
       hasOlderMessages.value = latestMessages.length === ConversationMessagePageSize
     }
   }
@@ -83,10 +125,14 @@ export function useConversationMessageHistory() {
   function clearMessageHistory(): void {
     historyGeneration++
     activeConversationId = undefined
+    olderCursor = undefined
+    newerCursor = undefined
     messages.value = emptyMessageHistory
     isLoadingInitialMessages.value = false
     isLoadingOlderMessages.value = false
     hasOlderMessages.value = false
+    hasNewerMessages.value = false
+    isLoadingNewerMessages.value = false
   }
 
   /** Checks that a request still belongs to the active conversation history. */
@@ -108,6 +154,9 @@ export function useConversationMessageHistory() {
     isLoadingOlderMessages,
     hasOlderMessages,
     loadLatestMessages,
+    loadNewerMessages,
+    hasNewerMessages,
+    isLoadingNewerMessages,
     loadOlderMessages,
     mergeMessage,
     refreshLatestMessages,

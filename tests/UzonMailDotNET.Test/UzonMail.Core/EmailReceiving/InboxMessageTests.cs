@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using UzonMail.CorePlugin.Controllers.MailConversations.DTOs;
 using UzonMail.CorePlugin.Services.Credentials;
 using UzonMail.CorePlugin.Services.EmailReceiving;
 using UzonMail.CorePlugin.Services.MailConversations;
@@ -63,6 +64,7 @@ public sealed class InboxMessageTests
         var imap = new ImapMessageContentService(db, new UnusedCredentialProtector());
         var operations = new InboxMessageService(db, imap);
         var query = new MailConversationQueryService(db, imap);
+        var listing = new MailConversationListService(db);
         await operations.MarkOpenedAsync(owner.Id, oldMessage.Id, default);
         await operations.DeleteAsync(owner.Id, recentMessage.Id, false, default);
         await operations.DeleteAsync(owner.Id, recentMessage.Id, false, default);
@@ -74,7 +76,7 @@ public sealed class InboxMessageTests
         Assert.IsNotNull(item.OpenedAtUtc);
         Assert.IsFalse(item.HasThreadReplies);
         var summary = (
-            await query.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 10)
+            await listing.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 10)
         ).Single();
         Assert.AreEqual(oldMessage.OccurredAtUtc, summary.LastMessageAtUtc);
         Assert.AreEqual(0, summary.UnreadCount);
@@ -84,9 +86,132 @@ public sealed class InboxMessageTests
 
         await operations.DeleteAsync(owner.Id, oldMessage.Id, false, default);
         Assert.IsEmpty(
-            await query.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 10)
+            await listing.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 10)
         );
     }
+
+    [TestMethod]
+    public async Task ConversationPreferencesOrderPagesAndFoldCategories()
+    {
+        await using var fixture = await SqliteTestDatabase.CreateAsync();
+        var db = fixture.Db;
+        var owner = new User
+        {
+            UserId = "inbox-preferences",
+            Password = "test-only",
+            OrganizationId = 1,
+            DepartmentId = 1
+        };
+        db.Users.Add(owner);
+        await db.SaveChangesAsync();
+        var account = new EmailAccount
+        {
+            Email = "sender@example.test",
+            UserId = owner.Id,
+            OrganizationId = 1,
+            EmailGroup = new EmailGroup { UserId = owner.Id, Name = "Inbox preferences" }
+        };
+        var pinned = CreateConversation(account, "pinned", DateTime.UtcNow.AddDays(-2));
+        var normal = CreateConversation(account, "normal", DateTime.UtcNow.AddDays(-1));
+        var high = CreateConversation(account, "high", DateTime.UtcNow.AddDays(-3));
+        db.AddRange(pinned, normal, high);
+        await db.SaveChangesAsync();
+
+        var imap = new ImapMessageContentService(db, new UnusedCredentialProtector());
+        var listing = new MailConversationListService(db);
+        var prefs = new MailConversationPreferencesService(db);
+        await prefs.UpdateAsync(
+            owner.Id,
+            pinned.Id,
+            new(null, null, MailConversationPriority.Low, true, null, null),
+            default
+        );
+        await prefs.UpdateAsync(
+            owner.Id,
+            high.Id,
+            new("Custom", "Note", MailConversationPriority.High, null, true, true),
+            default
+        );
+
+        var first = (
+            await listing.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 1)
+        ).Single();
+        Assert.AreEqual(pinned.Id, first.Id);
+        var rest = await listing.GetConversationsAsync(
+            owner.Id,
+            null,
+            null,
+            false,
+            null,
+            first.LastMessageAtUtc,
+            first.Id,
+            5,
+            beforePinned: first.IsPinned,
+            beforePriority: first.Priority
+        );
+        CollectionAssert.AreEqual(new[] { high.Id, normal.Id }, rest.Select(x => x.Id).ToArray());
+        Assert.AreEqual("Custom", rest[0].DisplayTitle);
+        Assert.AreEqual("Note", rest[0].Remark);
+        Assert.IsTrue(rest[0].IsMuted);
+
+        await prefs.MoveAsync(owner.Id, high.Id, new(null, "Work"), default);
+        await prefs.MoveAsync(owner.Id, pinned.Id, new(null, "work"), default);
+        var category = (
+            await prefs.GetCategoriesAsync(owner.Id, null, false, null, default)
+        ).Single();
+        Assert.IsTrue(category.HasUnread);
+        Assert.IsEmpty(await prefs.GetCategoriesAsync(owner.Id + 1, null, false, null, default));
+        Assert.AreEqual(
+            normal.Id,
+            (await listing.GetConversationsAsync(owner.Id, null, null, false, null, null, null, 5))
+                .Single()
+                .Id
+        );
+        var unread = (
+            await listing.GetConversationsAsync(
+                owner.Id,
+                null,
+                null,
+                true,
+                null,
+                null,
+                null,
+                5,
+                categoryId: category.Id
+            )
+        ).Single();
+        Assert.AreEqual(high.Id, unread.Id);
+        Assert.AreEqual(0, unread.UnreadCount);
+        await listing.MarkConversationReadAsync(owner.Id, unread.Id);
+        Assert.IsFalse(
+            (await prefs.GetCategoriesAsync(owner.Id, null, false, null, default))
+                .Single()
+                .HasUnread
+        );
+    }
+
+    private static MailConversation CreateConversation(
+        EmailAccount account,
+        string key,
+        DateTime when
+    ) =>
+        new()
+        {
+            UserId = account.UserId,
+            OrganizationId = account.OrganizationId,
+            EmailAccount = account,
+            ParticipantSetKey = key,
+            LastMessageAtUtc = when,
+            Messages =
+            [
+                new MailConversationMessage
+                {
+                    SourceKey = key,
+                    IsRead = true,
+                    OccurredAtUtc = when
+                }
+            ]
+        };
 
     private sealed class UnusedCredentialProtector : ICredentialProtector
     {

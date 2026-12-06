@@ -33,7 +33,17 @@
       <q-btn-toggle v-model="unreadOnly" dense flat spread toggle-color="primary" :options="unreadOptions" />
     </div>
     <div class="col height-0 relative-position hover-scroll">
-      <q-list dense class="q-px-xs">
+      <q-list dense class="q-px-xs conversation-list">
+        <q-item v-if="categoryId !== undefined" clickable @click="categoryId = undefined">
+          <q-item-section avatar><q-icon name="arrow_back" /></q-item-section>
+          <q-item-section>{{ t('pages.receivingManagement.backToConversations') }}</q-item-section>
+        </q-item>
+        <q-item v-for="category in categories" :key="category.id" clickable class="conversation-item"
+          @click="categoryId = category.id">
+          <q-item-section avatar><q-icon name="folder" color="primary" /></q-item-section>
+          <q-item-section><q-item-label lines="1">{{ category.name }}</q-item-label></q-item-section>
+          <q-item-section v-if="category.hasUnread" side><q-badge rounded color="negative" /></q-item-section>
+        </q-item>
         <q-item-label v-if="addresses.length" header class="q-pa-sm conversation-item">{{
           t('pages.receivingManagement.addresses')
         }}</q-item-label>
@@ -57,13 +67,18 @@
           active-class="bg-blue-1 text-primary" @click="emit('select', conversation)">
           <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="person" /></q-item-section>
           <q-item-section class="min-width-0">
-            <q-item-label class="text-weight-medium" lines="1">{{ conversation.displayTitle ||
-              participantTitle(conversation) }}</q-item-label>
+            <div class="row no-wrap items-center">
+              <q-item-label class="text-weight-medium min-width-0" lines="1">{{ conversation.displayTitle || participantTitle(conversation) }}</q-item-label>
+              <CommonBtn v-if="conversation.remark" icon="sticky_note_2" flat size="sm" class="q-ml-xs"
+                :aria-label="t('pages.receivingManagement.conversationRemark')" :tooltip="conversation.remark" :cache-tip="false"
+                @click.stop="editRemark(conversation)" />
+              <q-icon v-if="conversation.isPinned" name="push_pin" class="q-ml-xs" />
+              <q-icon v-if="conversation.isMuted" name="notifications_off" class="q-ml-xs" />
+            </div>
             <div v-if="conversation.participants.length > 1" class="row">
               <span v-for="contact in conversation.participants" :key="contact.id"
                 class="contact-label text-caption q-mr-sm">
                 {{ contact.displayName || contact.email }}
-                <ContextMenu :items="contactMenu" :value="contact" />
               </span>
             </div>
             <q-item-label caption lines="2">{{ conversation.lastMessagePreview ||
@@ -73,15 +88,15 @@
               <MailTagChip v-for="tag in conversationTags(conversation)" :key="tag.id" :tag="tag" />
             </div>
           </q-item-section>
-          <ContextMenu v-if="conversation.participants.length === 1 && conversation.participants[0]"
-            :items="contactMenu" :value="conversation.participants[0]" />
           <q-item-section side top>
             <q-badge v-if="conversation.unreadCount" rounded color="negative">{{ conversation.unreadCount }}</q-badge>
+            <q-badge v-else-if="conversation.isManuallyUnread" rounded color="negative" />
             <span class="text-caption text-grey-7 q-mt-xs">{{ formatDate(conversation.lastMessageAtUtc, 'MM-DD')
             }}</span>
           </q-item-section>
+          <ContextMenu :items="conversationMenu" :value="conversation" />
         </q-item>
-        <q-item v-if="!isLoading && conversations.length === 0 && addresses.length === 0" class="text-grey-7">
+        <q-item v-if="!isLoading && conversations.length === 0 && addresses.length === 0 && categories.length === 0" class="text-grey-7">
           <q-item-section class="items-center q-py-xl">
             <q-icon name="mark_email_read" size="40px" class="q-mb-sm" />
             <q-item-label>{{ t('pages.receivingManagement.empty') }}</q-item-label>
@@ -101,14 +116,17 @@ import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import ContextMenu from 'src/components/contextMenu/ContextMenu.vue'
 import MailTagChip from './tags/MailTagChip.vue'
 import { useContactMenu } from './tags/useContactMenu'
-import type { IInboxAddress, IMailConversation, IReceivingAccount } from 'src/api/mailConversation'
+import { useConversationMenu } from './useConversationMenu'
+import type { IInboxAddress, IMailConversation, IMailConversationCategory, IReceivingAccount } from 'src/api/mailConversation'
 import { formatDate } from 'src/utils/format'
 import { useI18n } from 'vue-i18n'
 
 const selectedAccountId = defineModel<number | undefined>('selectedAccountId')
 const filter = defineModel<string>('filter', { default: '' })
 const unreadOnly = defineModel<boolean>('unreadOnly', { default: false })
+const categoryId = defineModel<number | undefined>('categoryId')
 const props = defineProps<{
+  categories: IMailConversationCategory[]
   accounts: IReceivingAccount[]
   conversations: IMailConversation[]
   selectedConversationId?: number
@@ -127,6 +145,7 @@ const emit = defineEmits<{
   'more-conversations': []
 }>()
 const { t } = useI18n()
+const { menu: conversationMenu, editRemark } = useConversationMenu(() => emit('tags-saved'))
 const contactMenu = useContactMenu(() => emit('tags-saved'))
 
 const unreadOptions = computed(() => [
@@ -157,6 +176,10 @@ aside {
   .conversation-item {
     padding: 8px 12px;
   }
+}
+
+.conversation-list {
+  overflow-x: clip;
 }
 
 .search-bar {

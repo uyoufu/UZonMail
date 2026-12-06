@@ -11,8 +11,12 @@
             <q-spinner color="primary" size="24px" />
           </div>
         </template>
+        <template #after>
+          <CommonBtn v-if="hasNewerMessages" flat icon="expand_more" :loading="isLoadingNewerMessages"
+            :label="t('pages.receivingManagement.moreRecentMessages')" @click="emit('request-newer-messages')" />
+        </template>
         <template #default="{ item: message }">
-          <TimelineMessage :key="message.id" :conversation="conversation" :message="message"
+          <TimelineMessage :key="message.id" :message="message"
             :expanded="expandedMessageIds.has(message.id)" :is-replying="replyComposer?.replyingMessageId === message.id"
             @toggle="onToggleMessage(message.id)"
             @reply="onStartReply(message)" @navigate="onNavigateToMessage" @body-pointerdown="quoteMenu?.hide()"
@@ -55,18 +59,24 @@ const props = defineProps<{
   isLoadingMessages: boolean
   isLoadingOlderMessages: boolean
   hasOlderMessages: boolean
+  hasNewerMessages?: boolean
+  isLoadingNewerMessages?: boolean
+  focusMessageId?: number
   isCompact: boolean
 }>()
 const emit = defineEmits<{
   back: []
   'message-sent': []
   'request-older-messages': []
+  'request-newer-messages': []
+  'anchor-changed': [messageId: number]
   'message-loaded': [message: IMailMessage]
   'tags-saved': []
   'message-deleted': [conversationId: number]
 }>()
 const { t } = useI18n()
-const expandedMessageIds = ref(new Set<number>())
+const expandedIds = defineModel<number[]>('expandedIds', { required: true })
+const expandedMessageIds = computed(() => new Set(expandedIds.value))
 const replyComposer = ref<InstanceType<typeof ReplyComposer>>()
 const quoteMenu = ref<InstanceType<typeof MailBodyQuoteMenu>>()
 const virtualScroll = ref<QVirtualScroll>()
@@ -84,7 +94,7 @@ async function onToggleMessage(messageId: number): Promise<void> {
   const expandedMessageIdsValue = new Set(expandedMessageIds.value)
   if (expandedMessageIdsValue.has(messageId)) expandedMessageIdsValue.delete(messageId)
   else expandedMessageIdsValue.add(messageId)
-  expandedMessageIds.value = expandedMessageIdsValue
+  expandedIds.value = [...expandedMessageIdsValue]
   await nextTick()
   virtualScroll.value?.refresh(-1)
 }
@@ -106,6 +116,8 @@ function onStartReply(message: IMailMessage): void {
 /** Requests an older page only after the user scrolls toward the history boundary. */
 function onVirtualScroll(details: { index: number, direction: 'increase' | 'decrease' }): void {
   quoteMenu.value?.hide()
+  const visible = props.messages[details.index]
+  if (visible) emit('anchor-changed', visible.id)
   if (details.direction !== 'decrease' || details.index > 2 || !props.hasOlderMessages || props.isLoadingOlderMessages) return
 
   olderHistoryAnchorMessageId.value = props.messages[details.index]?.id
@@ -117,7 +129,7 @@ async function onViewQuotedMessage(message: IMailMessage): Promise<void> {
 }
 
 function onDeleteMessage(messageId: number) {
-  expandedMessageIds.value.delete(messageId)
+  expandedIds.value = expandedIds.value.filter(id => id !== messageId)
   replyComposer.value?.onMessageRemoved(messageId)
   if (props.conversation) emit('message-deleted', props.conversation.id)
 }
@@ -130,19 +142,27 @@ async function onNavigateToMessage(message: IMailMessage): Promise<void> {
 
 watch(() => props.conversation?.id, () => {
   quoteMenu.value?.hide()
-  expandedMessageIds.value = new Set()
   olderHistoryAnchorMessageId.value = undefined
   pendingVisibleMessageId.value = undefined
   shouldScrollToNewestMessage.value = true
 }, { immediate: true })
 
-watch(() => props.messages, () => {
+watch(() => [props.focusMessageId, props.messages] as const, async ([focusMessageId]) => {
+  if (focusMessageId && shouldScrollToNewestMessage.value) {
+    const index = props.messages.findIndex(message => message.id === focusMessageId)
+    if (index >= 0) {
+      shouldScrollToNewestMessage.value = false
+      await nextTick()
+      virtualScroll.value?.scrollTo(index, 'center-force')
+      return
+    }
+  }
   const messageId = pendingVisibleMessageId.value
   if (messageId) void revealMessage(messageId)
   if (shouldScrollToNewestMessage.value && props.messages.length > 0) {
     void scrollToNewestMessage()
   }
-})
+}, { flush: 'post' })
 
 watch(() => props.isLoadingOlderMessages, isLoading => {
   if (!isLoading && olderHistoryAnchorMessageId.value) {

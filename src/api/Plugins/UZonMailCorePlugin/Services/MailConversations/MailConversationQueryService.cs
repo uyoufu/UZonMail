@@ -24,70 +24,51 @@ public sealed class MailConversationQueryService(
     private static readonly Regex IpAddressPattern =
         new(@"(?<![0-9A-Fa-f:.])(?<ip>[0-9A-Fa-f:.]+)(?![0-9A-Fa-f:.])", RegexOptions.Compiled);
 
-    public async Task<List<MailConversationListItemDto>> GetConversationsAsync(
+    public async Task<MailMessageContextDto?> GetMessageContextAsync(
         long userId,
-        long? emailAccountId,
-        long? tagId,
-        bool unreadOnly,
-        string? filter,
-        DateTime? beforeAtUtc,
-        long? beforeId,
-        int limit,
-        CancellationToken cancellationToken = default,
-        long? conversationId = null
+        long conversationId,
+        long messageId,
+        CancellationToken ct
     )
     {
-        limit = Math.Clamp(limit, 1, 100);
+        await EnsureConversationOwnedAsync(userId, conversationId, ct);
         var query = db
-            .MailConversations.AsNoTracking()
-            .Where(x => x.UserId == userId && x.Messages.Any(m => !m.IsHidden));
-        if (conversationId is > 0)
-            query = query.Where(x => x.Id == conversationId);
-        if (emailAccountId is > 0)
-            query = query.Where(x => x.EmailAccountId == emailAccountId);
-        if (tagId is > 0)
-            query = query.Where(x =>
-                x.Participants.Any(p => p.MailContact.Tags.Any(t => t.MailTagId == tagId))
-            );
-        if (unreadOnly)
-            query = query.Where(x => x.UnreadCount > 0);
-        if (!string.IsNullOrWhiteSpace(filter))
-        {
-            var normalizedFilter = filter.Trim().ToLowerInvariant();
-            query = query.Where(x =>
-                (x.DisplayTitle != null && x.DisplayTitle.ToLower().Contains(normalizedFilter))
-                || x.EmailAccount.Email.ToLower().Contains(normalizedFilter)
-                || x.Participants.Any(p =>
-                    p.MailContact.Tags.Any(t => t.MailTag.NormalizedName.Contains(normalizedFilter))
-                    || p.MailContact.NormalizedEmail.Contains(normalizedFilter)
-                    || (
-                        p.MailContact.DisplayName != null
-                        && p.MailContact.DisplayName.ToLower().Contains(normalizedFilter)
-                    )
-                )
-            );
-        }
-        if (beforeAtUtc is not null)
-        {
-            var cursorId = beforeId ?? long.MaxValue;
-            query = query.Where(x =>
-                x.LastMessageAtUtc < beforeAtUtc
-                || (x.LastMessageAtUtc == beforeAtUtc && x.Id < cursorId)
-            );
-        }
+            .MailConversationMessages.AsNoTracking()
+            .Where(x => x.MailConversationId == conversationId && !x.IsHidden);
+        var target = await query
+            .Where(x => x.Id == messageId)
+            .Select(x => new { x.Id, x.OccurredAtUtc })
+            .SingleOrDefaultAsync(ct);
+        if (target is null)
+            return null;
 
-        var conversations = await query
-            .OrderByDescending(x => x.LastMessageAtUtc)
+        const int sideSize = 5;
+        var older = await IncludeMessageDetails(
+                query.Where(x =>
+                    x.OccurredAtUtc < target.OccurredAtUtc
+                    || (x.OccurredAtUtc == target.OccurredAtUtc && x.Id < target.Id)
+                )
+            )
+            .OrderByDescending(x => x.OccurredAtUtc)
             .ThenByDescending(x => x.Id)
-            .Take(limit)
-            .Include(x => x.EmailAccount)
-            .Include(x => x.Participants)
-            .ThenInclude(x => x.MailContact)
-            .ThenInclude(x => x.Tags)
-            .ThenInclude(x => x.MailTag)
-            .AsSplitQuery()
-            .ToListAsync(cancellationToken);
-        return conversations.Select(ToListItemDto).ToList();
+            .Take(sideSize + 1)
+            .ToListAsync(ct);
+        var newer = await IncludeMessageDetails(
+                query.Where(x =>
+                    x.OccurredAtUtc > target.OccurredAtUtc
+                    || (x.OccurredAtUtc == target.OccurredAtUtc && x.Id >= target.Id)
+                )
+            )
+            .OrderBy(x => x.OccurredAtUtc)
+            .ThenBy(x => x.Id)
+            .Take(sideSize + 2)
+            .ToListAsync(ct);
+        var messages = older.Take(sideSize).Reverse().Concat(newer.Take(sideSize + 1)).ToList();
+        return new(
+            await ToMessageDtosAsync(messages, ct),
+            older.Count > sideSize,
+            newer.Count > sideSize + 1
+        );
     }
 
     public async Task<List<MailConversationMessageDto>> GetMessagesAsync(
@@ -96,7 +77,9 @@ public sealed class MailConversationQueryService(
         DateTime? beforeAtUtc,
         long? beforeId,
         int limit,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        DateTime? afterAtUtc = null,
+        long? afterId = null
     )
     {
         await EnsureConversationOwnedAsync(userId, conversationId, cancellationToken);
@@ -110,6 +93,21 @@ public sealed class MailConversationQueryService(
             query = query.Where(x =>
                 x.OccurredAtUtc < beforeAtUtc || (x.OccurredAtUtc == beforeAtUtc && x.Id < cursorId)
             );
+        }
+        if (afterAtUtc is not null)
+        {
+            var cursorId = afterId ?? 0;
+            var newer = await IncludeMessageDetails(
+                    query.Where(x =>
+                        x.OccurredAtUtc > afterAtUtc
+                        || (x.OccurredAtUtc == afterAtUtc && x.Id > cursorId)
+                    )
+                )
+                .OrderBy(x => x.OccurredAtUtc)
+                .ThenBy(x => x.Id)
+                .Take(limit)
+                .ToListAsync(cancellationToken);
+            return await ToMessageDtosAsync(newer, cancellationToken);
         }
         var messages = await IncludeMessageDetails(query)
             .OrderByDescending(x => x.OccurredAtUtc)
@@ -133,7 +131,10 @@ public sealed class MailConversationQueryService(
             await db
                 .MailConversationMessages.AsNoTracking()
                 .FirstOrDefaultAsync(
-                    x => x.Id == conversationMessageId && x.MailConversation.UserId == userId,
+                    x =>
+                        x.Id == conversationMessageId
+                        && !x.IsHidden
+                        && x.MailConversation.UserId == userId,
                     cancellationToken
                 ) ?? throw new KnownException("会话邮件不存在");
 
@@ -189,7 +190,10 @@ public sealed class MailConversationQueryService(
                 .ThenInclude(x => x!.References)
                 .Include(x => x.SendingItem)
                 .FirstOrDefaultAsync(
-                    x => x.Id == conversationMessageId && x.MailConversation.UserId == userId,
+                    x =>
+                        x.Id == conversationMessageId
+                        && !x.IsHidden
+                        && x.MailConversation.UserId == userId,
                     cancellationToken
                 ) ?? throw new KnownException("会话邮件不存在");
 
@@ -276,7 +280,10 @@ public sealed class MailConversationQueryService(
                 .ThenInclude(x => x!.Attachments!)
                 .ThenInclude(x => x.FileObject)
                 .FirstOrDefaultAsync(
-                    x => x.Id == conversationMessageId && x.MailConversation.UserId == userId,
+                    x =>
+                        x.Id == conversationMessageId
+                        && !x.IsHidden
+                        && x.MailConversation.UserId == userId,
                     cancellationToken
                 ) ?? throw new KnownException("会话邮件不存在");
 
@@ -311,27 +318,6 @@ public sealed class MailConversationQueryService(
         );
     }
 
-    public async Task MarkConversationReadAsync(
-        long userId,
-        long conversationId,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var conversation =
-            await db.MailConversations.FirstOrDefaultAsync(
-                x => x.Id == conversationId && x.UserId == userId,
-                cancellationToken
-            ) ?? throw new KnownException("邮件会话不存在");
-        await db
-            .MailConversationMessages.Where(x =>
-                x.MailConversationId == conversationId && !x.IsRead
-            )
-            .ExecuteUpdateAsync(x => x.SetProperty(y => y.IsRead, true), cancellationToken);
-        conversation.UnreadCount = 0;
-        conversation.LastReadAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
     public async Task<long> GetIncomingMessageIdAsync(
         long userId,
         long conversationMessageId,
@@ -339,10 +325,29 @@ public sealed class MailConversationQueryService(
     ) =>
         await db
             .MailConversationMessages.Where(x =>
-                x.Id == conversationMessageId && x.MailConversation.UserId == userId
+                x.Id == conversationMessageId && !x.IsHidden && x.MailConversation.UserId == userId
             )
             .Select(x => x.IncomingMailMessageId)
             .FirstOrDefaultAsync(cancellationToken) ?? throw new KnownException("入站邮件不存在");
+
+    public async Task<string> GetOutgoingAttachmentNameAsync(
+        long userId,
+        long messageId,
+        long fileUsageId,
+        CancellationToken ct
+    ) =>
+        await db
+            .MailConversationMessages.AsNoTracking()
+            .Where(x =>
+                x.Id == messageId
+                && !x.IsHidden
+                && x.MailConversation.UserId == userId
+                && x.IncomingMailMessageId == null
+            )
+            .SelectMany(x => x.SendingItem!.Attachments!)
+            .Where(x => x.Id == fileUsageId)
+            .Select(x => x.DisplayName)
+            .SingleOrDefaultAsync(ct) ?? throw new KnownException("邮件附件不存在");
 
     private async Task EnsureConversationOwnedAsync(
         long userId,
@@ -357,34 +362,6 @@ public sealed class MailConversationQueryService(
         if (!isOwned)
             throw new KnownException("邮件会话不存在");
     }
-
-    private static MailConversationListItemDto ToListItemDto(MailConversation conversation) =>
-        new(
-            conversation.Id,
-            conversation.EmailAccountId,
-            conversation.EmailAccount.Email,
-            conversation.ConversationType,
-            conversation.DisplayTitle ?? "",
-            conversation.LastMessageAtUtc,
-            conversation.LastMessagePreview,
-            conversation.UnreadCount,
-            conversation
-                .Participants.Where(x => x.IsActive)
-                .Select(x => new MailContactDto(
-                    x.MailContact.Id,
-                    x.MailContact.Email,
-                    x.MailContact.DisplayName,
-                    x.MailContact.Tags.Select(t => new MailTagDto(
-                        t.MailTag.Id,
-                        t.MailTag.Name,
-                        t.MailTag.Color,
-                        t.MailTag.Icon,
-                        t.MailTag.DisplayMode
-                    ))
-                        .ToList()
-                ))
-                .ToList()
-        );
 
     private async Task<List<MailConversationMessageDto>> ToMessageDtosAsync(
         IReadOnlyList<MailConversationMessage> messages,

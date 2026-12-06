@@ -27,7 +27,20 @@ public sealed record MailConversationListItemDto(
     DateTime LastMessageAtUtc,
     string? LastMessagePreview,
     int UnreadCount,
-    IReadOnlyList<MailContactDto> Participants
+    IReadOnlyList<MailContactDto> Participants,
+    string? CustomTitle,
+    string? Remark,
+    MailConversationPriority Priority,
+    bool IsPinned,
+    bool IsMuted,
+    bool IsManuallyUnread,
+    long? CategoryId
+);
+
+public sealed record MailMessageContextDto(
+    IReadOnlyList<MailConversationMessageDto> Messages,
+    bool HasOlder,
+    bool HasNewer
 );
 
 public sealed record MailAddressDto(string Email, string? DisplayName);

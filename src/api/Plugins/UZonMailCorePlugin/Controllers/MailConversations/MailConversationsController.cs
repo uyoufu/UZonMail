@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Mvc;
 using Uamazing.Utils.Web.ResponseModel;
 using UzonMail.CorePlugin.Controllers.MailConversations.DTOs;
 using UzonMail.CorePlugin.Services.EmailReceiving;
+using UzonMail.CorePlugin.Services.Files;
 using UzonMail.CorePlugin.Services.MailConversations;
 using UzonMail.CorePlugin.Services.Settings;
+using UzonMail.DB.SQL.Core.MailConversations;
 using UzonMail.Utils.Web.ResponseModel;
 
 namespace UzonMail.CorePlugin.Controllers.MailConversations;
@@ -14,11 +16,13 @@ namespace UzonMail.CorePlugin.Controllers.MailConversations;
 public sealed class MailConversationsController(
     TokenService tokenService,
     MailConversationQueryService queryService,
+    MailConversationListService conversations,
     MailConversationSendService sendService,
     IImapMessageContentService messageContentService,
     InboxAddressService addressService,
     InboxMessageService inboxMessages,
-    InboxNewMessageService newMessages
+    InboxNewMessageService newMessages,
+    FileStoreService files
 ) : ControllerBaseV1
 {
     [HttpGet]
@@ -31,10 +35,13 @@ public sealed class MailConversationsController(
         long? beforeId,
         int limit = 50,
         CancellationToken cancellationToken = default,
-        long? conversationId = null
+        long? conversationId = null,
+        long? categoryId = null,
+        bool beforePinned = false,
+        MailConversationPriority? beforePriority = null
     ) =>
         (
-            await queryService.GetConversationsAsync(
+            await conversations.GetConversationsAsync(
                 tokenService.GetUserSqlId(),
                 emailAccountId,
                 tagId,
@@ -44,7 +51,10 @@ public sealed class MailConversationsController(
                 beforeId,
                 limit,
                 cancellationToken,
-                conversationId
+                conversationId,
+                categoryId,
+                beforePinned,
+                beforePriority ?? MailConversationPriority.Normal
             )
         ).ToSuccessResponse();
 
@@ -114,7 +124,9 @@ public sealed class MailConversationsController(
         DateTime? beforeAtUtc,
         long? beforeId,
         int limit = 50,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        DateTime? afterAtUtc = null,
+        long? afterId = null
     ) =>
         (
             await queryService.GetMessagesAsync(
@@ -123,7 +135,24 @@ public sealed class MailConversationsController(
                 beforeAtUtc,
                 beforeId,
                 limit,
-                cancellationToken
+                cancellationToken,
+                afterAtUtc,
+                afterId
+            )
+        ).ToSuccessResponse();
+
+    [HttpGet("{conversationId:long}/messages/{messageId:long}/context")]
+    public async Task<ResponseResult<MailMessageContextDto?>> GetMessageContext(
+        long conversationId,
+        long messageId,
+        CancellationToken ct
+    ) =>
+        (
+            await queryService.GetMessageContextAsync(
+                tokenService.GetUserSqlId(),
+                conversationId,
+                messageId,
+                ct
             )
         ).ToSuccessResponse();
 
@@ -170,10 +199,22 @@ public sealed class MailConversationsController(
     public async Task<IActionResult> DownloadAttachment(
         long conversationMessageId,
         long mimePartId,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool outgoing = false
     )
     {
         var userId = tokenService.GetUserSqlId();
+        if (outgoing)
+        {
+            var name = await queryService.GetOutgoingAttachmentNameAsync(
+                userId,
+                conversationMessageId,
+                mimePartId,
+                cancellationToken
+            );
+            var path = await files.GetOwnedFileFullPathAsync(mimePartId, userId, cancellationToken);
+            return File(System.IO.File.OpenRead(path), "application/octet-stream", name);
+        }
         var incomingMessageId = await queryService.GetIncomingMessageIdAsync(
             userId,
             conversationMessageId,
@@ -185,7 +226,7 @@ public sealed class MailConversationsController(
             mimePartId,
             cancellationToken
         );
-        return File(attachment.Content, attachment.ContentType, attachment.FileName);
+        return File(attachment.Content, "application/octet-stream", attachment.FileName);
     }
 
     [HttpPost("{conversationId:long}/read")]
@@ -194,7 +235,7 @@ public sealed class MailConversationsController(
         CancellationToken cancellationToken
     )
     {
-        await queryService.MarkConversationReadAsync(
+        await conversations.MarkConversationReadAsync(
             tokenService.GetUserSqlId(),
             conversationId,
             cancellationToken

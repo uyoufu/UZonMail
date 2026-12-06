@@ -101,6 +101,8 @@ internal sealed class RecordingUzonMailClient : IUzonMailClient
         return Task.CompletedTask;
     }
 
+    public Task InboxMailReceived(InboxArrivalNotification notification) => Task.CompletedTask;
+
     public Task Notify(NotifyMessage message)
     {
         Notifications.Add(message);

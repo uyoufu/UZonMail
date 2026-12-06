@@ -12,5 +12,8 @@ namespace UzonMail.CorePlugin.SignalRHubs
         : ISendEmailClient,
             INotifyClient,
             IPermissionClient,
-            ISenderAccountStatusChanged { }
+            ISenderAccountStatusChanged
+    {
+        Task InboxMailReceived(InboxArrivalNotification notification);
+    }
 }

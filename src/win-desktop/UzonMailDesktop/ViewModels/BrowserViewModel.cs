@@ -34,7 +34,8 @@ public sealed partial class BrowserViewModel : ObservableObject
     /// <summary>
     /// 在 WebView 初始化完成后注册桌面端能力
     /// </summary>
-    public void RegisterHostObjects(CoreWebView2 webView) => _hostObjectRegistry.Register(webView);
+    public void RegisterHostObjects(CoreWebView2 webView) =>
+        _hostObjectRegistry.Register(webView, Url);
 
     /// <summary>
     /// 记录 WebView 初始化失败原因并以当前语言显示

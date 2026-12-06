@@ -1,14 +1,13 @@
-import { getMailThreadNeighbors, type IMailConversation, type IMailMessage } from 'src/api/mailConversation'
+import { getMailThreadNeighbors, type IMailMessage } from 'src/api/mailConversation'
 import { ContextMenuIcon, type IContextMenuItem } from 'src/components/contextMenu/types'
 import MailMessageMetadataDialog from 'src/components/mailMessage/MailMessageMetadataDialog.vue'
 import { t } from 'src/i18n/helpers'
 import { formatDate } from 'src/utils/format'
-import { showComponentDialog, notifySuccess } from 'src/utils/dialog'
-import CreateTodoDialog from '../CreateTodoDialog.vue'
+import { showComponentDialog } from 'src/utils/dialog'
 import DeleteMessageDialog from './DeleteMessageDialog.vue'
 
 /** 提供当前邮件的工具栏菜单、打开状态及会话导航。 */
-export function useMessageMenu(source: { conversation: IMailConversation, message: IMailMessage }, handle: {
+export function useMessageMenu(handle: {
   navigate: (message: IMailMessage) => void
   deleted: () => void
 }) {
@@ -38,10 +37,6 @@ export function useMessageMenu(source: { conversation: IMailConversation, messag
         vif: message => message.hasThreadReplies, disabled: !!pendingNext.value, onClick: onNext },
       { name: 'details', icon: 'info', label: t('pages.receivingManagement.mailInformation'), closeOnClick: true, onClick: async message => {
         await showComponentDialog(MailMessageMetadataDialog, { messageId: message.id })
-      } },
-      { name: 'todo', icon: 'playlist_add', label: t('pages.receivingManagement.createTodo'), closeOnClick: true, onClick: async message => {
-        const result = await showComponentDialog(CreateTodoDialog, { conversation: source.conversation, message })
-        if (result.ok) notifySuccess(t('pages.receivingManagement.todoCreated'))
       } },
       { name: 'delete', icon: ContextMenuIcon.delete, color: 'negative', label: t('pages.receivingManagement.deleteMessage'),
         closeOnClick: true, onClick: async message => {

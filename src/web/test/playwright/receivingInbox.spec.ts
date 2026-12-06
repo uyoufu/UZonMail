@@ -25,8 +25,8 @@ async function openFixtureConversation(page: Page, withCopy = false, withThreadR
     const path = new URL(route.request().url()).pathname
     const data = path.endsWith('/reply-recipients') ? { reply, replyAll }
       : path.endsWith('/thread-neighbors') ? { nextMessages: [secondMessage, otherReply] }
-      : path.endsWith('/content') ? { conversationMessageId: message.id, textBody: message.previewText, attachments: [] }
-        : path.endsWith('/messages') ? [firstMessage, secondMessage] : [conversation]
+      : path.endsWith('/content') ? { conversationMessageId: Number(path.split('/').at(-2)), textBody: message.previewText, attachments: [] }
+        : path.endsWith('/messages') ? [firstMessage, secondMessage] : path.endsWith('/categories') ? [] : [conversation]
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
   await page.route('**/mail-conversations/addresses?*', route => route.fulfill({ json: { code: 200, ok: true, data: [searchAddress], message: '' } }))
@@ -301,9 +301,149 @@ for (const width of [1440, 390]) {
 test('Inbox search APIs return paginated data for the signed-in user', async ({ request, authSession }) => {
   const params = new URLSearchParams({ filter: 'example.test', skip: '0' }).toString()
   const api = e2eConfig.apiUrl
-  for (const path of ['mail-conversations/addresses?' + params, 'mail-conversations?limit=5', 'mail-conversations/senders', 'email-template/inbox?' + params]) {
+  for (const path of ['mail-conversations/addresses?' + params, 'mail-conversations?limit=5', 'mail-conversations/senders', 'mail-conversations/categories', 'mail-conversations/category-choices', 'email-template/inbox?' + params]) {
     const response = await request.get(api + '/' + path, { headers: { Authorization: 'Bearer ' + authSession.token } })
     expect(response.ok()).toBe(true)
     expect(await response.json()).toMatchObject({ code: 200, data: expect.any(Array) })
   }
+})
+
+test('Inbox conversation write APIs validate both menu request bodies', async ({ request, authSession }) => {
+  const baseUrl = e2eConfig.apiUrl + '/mail-conversations/0'
+  const headers = { Authorization: 'Bearer ' + authSession.token }
+  const validUpdates = await Promise.all([
+    request.patch(baseUrl + '/preferences', {
+      headers,
+      data: { customTitle: 'Name', remark: 'Note', priority: 2, isPinned: true, isMuted: true, isManuallyUnread: true }
+    }),
+    request.put(baseUrl + '/category', { headers, data: { name: 'Category' } })
+  ])
+  for (const response of validUpdates) {
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toMatchObject({ code: 500, message: '邮件会话不存在' })
+  }
+
+  const invalidUpdates = await Promise.all([
+    request.patch(baseUrl + '/preferences', { headers, data: { customTitle: 'x'.repeat(201), remark: 'x'.repeat(2001) } }),
+    request.put(baseUrl + '/category', { headers, data: { name: 'x'.repeat(101) } })
+  ])
+  const expectedErrors = [
+    { CustomTitle: expect.any(Array), Remark: expect.any(Array) },
+    { Name: expect.any(Array) }
+  ]
+  for (const [index, response] of invalidUpdates.entries()) {
+    expect(response.status()).toBe(400)
+    expect(await response.json()).toMatchObject({ errors: expectedErrors[index] })
+  }
+})
+
+
+test('Inbox shows the same context menu across a group row and downloads newly loaded attachments', async ({ authPage: page }) => {
+  const group = { ...conversation, participants: [...conversation.participants,
+    { id: 524, email: 'another@example.test', displayName: 'Second participant', tags: [] }] }
+  const attachments = [
+    { id: 801, fileName: 'new-report.txt', contentType: 'text/plain', isOutgoingFileUsage: false },
+    { id: 802, fileName: 'sent-report.txt', contentType: 'text/plain', isOutgoingFileUsage: true }
+  ]
+  await page.route(/\/api\/v1\/(?:mail-conversations|receiving-management)(?:\/|\?|$)/, async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.includes('/attachments/')) {
+      expect(url.searchParams.get('outgoing')).toBe(String(url.pathname.endsWith('802')))
+      await route.fulfill({ contentType: 'application/octet-stream', body: 'test attachment' })
+      return
+    }
+    const data = url.pathname.endsWith('/accounts') || url.pathname.endsWith('/categories') ? []
+      : url.pathname.endsWith('/messages') ? [message]
+      : url.pathname.endsWith('/content') ? { conversationMessageId: message.id, textBody: 'Body', attachments }
+      : [group]
+    await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
+  })
+  await page.goto('/receiving-management/inbox')
+  const row = page.locator('aside .conversation-item').filter({ hasText: group.displayTitle })
+  for (const target of [row.locator('.q-avatar'), row.getByText('Second participant'), row.locator('.q-item__section--side').last()]) {
+    await target.click({ button: 'right' })
+    await expect(page.getByText(/修改名称|Rename conversation/)).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+  await row.click()
+  const card = page.locator('.timeline-message').filter({ hasText: message.subject })
+  await card.locator('.message-subject').click()
+  await expect(card.locator('iframe')).toBeVisible()
+  for (const attachment of attachments) {
+    const download = page.waitForEvent('download')
+    await card.getByText(attachment.fileName).click()
+    expect((await download).suggestedFilename()).toBe(attachment.fileName)
+  }
+  await card.locator('.message-actions .text-caption').click()
+  await expect(card.locator('iframe')).toHaveCount(0)
+})
+
+test('Inbox restores the view selected after opening an old message link', async ({ authPage: page }) => {
+  const other = { ...conversation, id: 418, displayTitle: 'Current conversation' }
+  await page.route(/\/api\/v1\/(?:mail-conversations|receiving-management)(?:\/|\?|$)/, async route => {
+    const url = new URL(route.request().url())
+    const detailId = url.searchParams.get('conversationId')
+    const data = url.pathname.endsWith('/accounts') || url.pathname.endsWith('/categories') ? []
+      : url.pathname.endsWith('/context') ? {
+        messages: [url.pathname.endsWith('/719/context') ? message : secondMessage],
+        hasOlder: false, hasNewer: url.pathname.endsWith('/719/context')
+      }
+      : url.pathname.endsWith('/content') ? { conversationMessageId: message.id, textBody: 'Linked body', attachments: [] }
+      : url.pathname.endsWith('/messages') ? [secondMessage]
+      : detailId ? [detailId === String(other.id) ? other : conversation] : [conversation, other]
+    await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
+  })
+  await page.goto('/receiving-management/inbox?conversationId=417&messageId=719')
+  await expect(page.locator('.timeline-message').filter({ hasText: message.subject }).locator('iframe')).toBeVisible()
+  await expect(page).not.toHaveURL(/messageId=/)
+  await page.locator('aside').getByText(other.displayTitle).click()
+  await expect(page.locator('.timeline-message').filter({ hasText: secondMessage.subject })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.inbox-panel aside .conversation-item.q-item--active')).toContainText(other.displayTitle)
+  await expect(page.locator('.timeline-message').filter({ hasText: secondMessage.subject })).toBeVisible()
+})
+
+
+test('Inbox edits a conversation note and opens its folded category', async ({ authPage: page }) => {
+  const category = { id: 501, name: 'Project inbox', hasUnread: true }
+  let categoryId: number | undefined
+  let remark = ''
+  await page.route(/\/api\/v1\/(?:mail-conversations|receiving-management)(?:\/|\?|$)/, async route => {
+    const url = new URL(route.request().url())
+    const body: { categoryId?: number, name?: string, remark?: string } = route.request().postDataJSON()
+    if (url.pathname.endsWith('/preferences')) remark = body.remark ?? ''
+    if (url.pathname.endsWith('/category')) {
+      expect(body.name).toBe(category.name)
+      categoryId = category.id
+    }
+    const data = url.pathname.endsWith('/category-choices') || url.pathname.endsWith('/accounts') ? []
+      : url.pathname.endsWith('/categories') ? (categoryId ? [category] : [])
+      : url.pathname.endsWith('/preferences') || url.pathname.endsWith('/category') ? true
+      : !categoryId || url.searchParams.get('categoryId') === String(category.id)
+        ? [{ ...conversation, categoryId, remark }] : []
+    await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
+  })
+  await page.goto('/receiving-management/inbox')
+  const inbox = page.locator('.inbox-panel aside')
+  const row = inbox.locator('.conversation-item').filter({ hasText: conversation.displayTitle })
+  const noteLabel = /^(备注|Conversation note)$/
+  const dialog = page.getByRole('dialog')
+  const confirm = dialog.getByRole('button', { name: /确定|确认|Confirm|OK/ })
+  await row.click({ button: 'right' })
+  await page.getByText(noteLabel).click()
+  await dialog.getByRole('textbox').fill('Review the proposal')
+  await confirm.click()
+  await row.getByRole('button', { name: noteLabel }).hover()
+  await expect(page.getByText('Review the proposal')).toBeVisible()
+  await row.getByRole('button', { name: noteLabel }).click()
+  await expect(dialog.getByRole('textbox')).toHaveValue('Review the proposal')
+  await dialog.getByRole('button', { name: /取消|Cancel/ }).click()
+
+  await row.click({ button: 'right' })
+  await page.getByText(/^(收入分类|Move to category)$/).click()
+  await dialog.getByRole('textbox').last().fill(category.name)
+  await confirm.click()
+  await expect(row).toHaveCount(0)
+  await inbox.getByText(category.name).click()
+  await expect(row).toBeVisible()
 })

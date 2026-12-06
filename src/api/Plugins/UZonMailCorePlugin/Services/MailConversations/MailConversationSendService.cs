@@ -6,7 +6,6 @@ using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailReceiving;
 using UzonMail.DB.SQL.Core.EmailSending;
 using UzonMail.DB.SQL.Core.MailConversations;
-using UzonMail.DB.SQL.Core.Todos;
 using UzonMail.Utils.Web.Exceptions;
 using UzonMail.Utils.Web.Service;
 
@@ -21,13 +20,6 @@ public sealed class MailConversationSendService(
     ISendingGroupCommandService commandService
 ) : IScopedService
 {
-    public Task<SendConversationMessageResult> SendAsync(
-        long userId,
-        long conversationId,
-        SendConversationMessageRequest request,
-        CancellationToken cancellationToken = default
-    ) => SendCoreAsync(userId, conversationId, null, request, cancellationToken);
-
     /// <summary>Previews both recipient lists using persisted mail addresses.</summary>
     public async Task<MailReplyRecipientsDto> GetReplyRecipientsAsync(
         long userId,
@@ -55,36 +47,11 @@ public sealed class MailConversationSendService(
         return MailReplyRecipients.Resolve(message, ownEmail);
     }
 
-    public async Task<SendConversationMessageResult> SendTodoBranchAsync(
-        long userId,
-        long todoTaskId,
-        SendConversationMessageRequest request,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var branch =
-            await db
-                .TodoMailBranches.Include(x => x.TodoTask)
-                .Include(x => x.Messages)
-                .FirstOrDefaultAsync(
-                    x => x.TodoTaskId == todoTaskId && x.TodoTask.UserId == userId,
-                    cancellationToken
-                ) ?? throw new KnownException("邮件待办不存在");
-        return await SendCoreAsync(
-            userId,
-            branch.SourceConversationId,
-            branch,
-            request,
-            cancellationToken
-        );
-    }
-
-    private async Task<SendConversationMessageResult> SendCoreAsync(
+    public async Task<SendConversationMessageResult> SendAsync(
         long userId,
         long conversationId,
-        TodoMailBranch? todoBranch,
         SendConversationMessageRequest request,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken = default
     )
     {
         ValidateRequest(request);
@@ -107,28 +74,20 @@ public sealed class MailConversationSendService(
 
         var replyTarget = await ResolveReplyTargetAsync(
             conversationId,
-            todoBranch,
             request.ReplyToMessageId,
             cancellationToken
         );
-        var recipients = todoBranch is null
-            ? ResolveInboxRecipients(
-                replyTarget,
-                conversation.EmailAccount.Email,
-                request.ReplyMode
-            )
-            : ResolveTodoRecipients(conversation, replyTarget, request.ReplyMode);
+        var recipients = ResolveInboxRecipients(
+            replyTarget,
+            conversation.EmailAccount.Email,
+            request.ReplyMode
+        );
         if (recipients.Count == 0)
             throw new KnownException("会话中没有可回复的外部联系人");
-        var parentHeaders = ResolveParentHeaders(
-            replyTarget,
-            todoBranch is not null && todoBranch.RootSendingItemId is null
-        );
+        var parentHeaders = ResolveParentHeaders(replyTarget);
         var group = new SendingGroup
         {
-            SourceType = todoBranch is null
-                ? SendingGroupSourceType.ConversationReply
-                : SendingGroupSourceType.TodoFollowUp,
+            SourceType = SendingGroupSourceType.ConversationReply,
             Subjects = request.Subject.Trim(),
             Body = request.HtmlBody,
             SenderAccounts = [senderAccount],
@@ -168,17 +127,6 @@ public sealed class MailConversationSendService(
         db.MailConversationMessages.Add(timelineMessage);
         conversation.LastMessageAtUtc = timelineMessage.OccurredAtUtc;
         conversation.LastMessagePreview = MailMessagePreviewFormatter.Normalize(request.HtmlBody);
-        if (todoBranch is not null)
-        {
-            db.TodoMailBranchMessages.Add(
-                new TodoMailBranchMessage
-                {
-                    TodoMailBranchId = todoBranch.Id,
-                    MailConversationMessage = timelineMessage
-                }
-            );
-            todoBranch.RootSendingItemId ??= sendingItem.Id;
-        }
         await db.SaveChangesAsync(cancellationToken);
         await commandService.SendNow(persistedGroup, [sendingItem.Id]);
         return new SendConversationMessageResult(timelineMessage.Id, sendingItem.Id);
@@ -186,33 +134,16 @@ public sealed class MailConversationSendService(
 
     private async Task<MailConversationMessage?> ResolveReplyTargetAsync(
         long conversationId,
-        TodoMailBranch? todoBranch,
         long? requestedMessageId,
         CancellationToken cancellationToken
     )
     {
-        if (todoBranch is not null && todoBranch.RootSendingItemId is null)
-            return null;
         if (requestedMessageId is > 0)
             return await LoadTimelineMessageAsync(
                 conversationId,
                 requestedMessageId.Value,
                 cancellationToken
             );
-        if (todoBranch is not null)
-        {
-            var branchMessageId = await db
-                .TodoMailBranchMessages.Where(x => x.TodoMailBranchId == todoBranch.Id)
-                .OrderByDescending(x => x.MailConversationMessage.OccurredAtUtc)
-                .Select(x => (long?)x.MailConversationMessageId)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (branchMessageId is > 0)
-                return await LoadTimelineMessageAsync(
-                    conversationId,
-                    branchMessageId.Value,
-                    cancellationToken
-                );
-        }
         return await db
             .MailConversationMessages.Where(x => x.MailConversationId == conversationId)
             .OrderByDescending(x => x.OccurredAtUtc)
@@ -252,55 +183,9 @@ public sealed class MailConversationSendService(
             .ToList();
     }
 
-    private static List<EmailAddress> ResolveTodoRecipients(
-        MailConversation conversation,
-        MailConversationMessage? replyTarget,
-        MailReplyMode replyMode
-    )
+    private static ParentHeaders ResolveParentHeaders(MailConversationMessage? replyTarget)
     {
-        if (replyMode == MailReplyMode.Reply && replyTarget?.IncomingMailMessage is not null)
-        {
-            var replyAddress =
-                replyTarget
-                    .IncomingMailMessage.Addresses.Where(x =>
-                        x.AddressType == IncomingMailAddressType.ReplyTo
-                    )
-                    .OrderBy(x => x.Position)
-                    .FirstOrDefault()
-                ?? replyTarget
-                    .IncomingMailMessage.Addresses.Where(x =>
-                        x.AddressType == IncomingMailAddressType.From
-                    )
-                    .OrderBy(x => x.Position)
-                    .FirstOrDefault();
-            if (replyAddress is not null)
-                return
-                [
-                    new UzonMail.DB.SQL.Core.EmailSending.EmailAddress
-                    {
-                        Email = replyAddress.Email,
-                        Name = replyAddress.DisplayName
-                    }
-                ];
-        }
-        return conversation
-            .Participants.Where(x => x.IsActive)
-            .Select(x => new UzonMail.DB.SQL.Core.EmailSending.EmailAddress
-            {
-                Email = x.MailContact.Email,
-                Name = x.MailContact.DisplayName
-            })
-            .GroupBy(x => x.Email, StringComparer.OrdinalIgnoreCase)
-            .Select(x => x.First())
-            .ToList();
-    }
-
-    private static ParentHeaders ResolveParentHeaders(
-        MailConversationMessage? replyTarget,
-        bool isNewTodoRoot
-    )
-    {
-        if (replyTarget is null || isNewTodoRoot)
+        if (replyTarget is null)
             return new ParentHeaders(null, []);
         if (replyTarget.SendingItem is not null)
         {
