@@ -5,13 +5,15 @@ import { showComponentDialog } from 'src/utils/dialog'
 import TagManagerDialog from '../TagManagerDialog.vue'
 
 export function useContactMenu(onSaved: () => void) {
-  return computed<IContextMenuItem<IMailContact>[]>(() => [{
-    name: 'manageTags',
-    icon: 'label',
-    label: t('pages.receivingManagement.tags'),
-    onClick: async (contact) => {
-      const result = await showComponentDialog(TagManagerDialog, { contact })
-      if (result.ok) onSaved()
+  return computed<IContextMenuItem<IMailContact>[]>(() => [
+    {
+      name: 'manageTags',
+      icon: 'label',
+      label: t('pages.receivingManagement.addTag'),
+      onClick: async (contact) => {
+        const result = await showComponentDialog(TagManagerDialog, { contact })
+        if (result.ok) onSaved()
+      }
     }
-  }])
+  ])
 }

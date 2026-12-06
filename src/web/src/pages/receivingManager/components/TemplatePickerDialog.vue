@@ -4,8 +4,9 @@
       <TitleBar :title="t('pages.receivingManagement.insertTemplate')" @close="onDialogCancel" />
       <div class="template-columns q-pa-sm" :class="{ 'template-columns--with-variables': details?.variables.length }">
         <section class="column q-gutter-y-sm template-list">
-          <q-input v-model="filter" dense outlined clearable hide-bottom-space debounce="250"
-            :label="t('pages.receivingManagement.searchTemplate')" />
+          <SearchInput v-model="filter" clearable hide-bottom-space
+            :placeholder="t('pages.receivingManagement.searchTemplate')"
+            :aria-label="t('pages.receivingManagement.searchTemplate')" />
           <q-list class="template-scroll rounded-borders" bordered dense>
             <div v-for="option in templates" :key="option.id" class="row no-wrap items-center q-pr-xs">
               <q-item dense class="col" clickable :active="option.id === selectedId" @click="onSelect(option.id)">
@@ -49,6 +50,7 @@
 
 <script setup lang="ts">
 import { useDialogPluginComponent } from 'quasar'
+import SearchInput from 'src/components/searchInput/SearchInput.vue'
 import TitleBar from 'src/components/windowLike/TitleBar.vue'
 import { t } from 'src/i18n/helpers'
 import { loadInboxTemplate, searchInboxTemplates, type InboxTemplateContext, type InboxTemplateDetails, type InboxTemplateOption } from './inboxTemplateApi'
@@ -58,7 +60,7 @@ import { useInboxTemplatePreview } from './useInboxTemplatePreview'
 const { context = {} } = defineProps<{ context?: InboxTemplateContext }>()
 defineEmits([...useDialogPluginComponent.emits])
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent()
-const filter = ref('')
+const filter = ref<string | null | undefined>('')
 const templates = ref<InboxTemplateOption[]>([])
 const details = ref<InboxTemplateDetails>()
 const values = ref(new Map<string, string>())

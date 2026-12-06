@@ -5,8 +5,10 @@ import { expect, test } from './support/fixtures'
 const conversation = {
   id: 417, emailAccountId: 431, emailAccount: 'sender@example.test', conversationType: 0,
   displayTitle: 'Inbox layout fixture', lastMessageAtUtc: '2026-11-20T00:00:00Z', unreadCount: 0,
+  lastMessagePreview: 'A long email preview for checking how the inbox lays out a conversation as the left pane narrows.',
   participants: [{ id: 523, email: 'contact@example.test', displayName: 'Inbox layout fixture', tags: [] }]
 }
+const searchAddress = { email: 'a-very-long-contact-address-for-inbox-layout-testing@example.test', tags: [] }
 const message = {
   id: 719, direction: 0, subject: 'Inbox layout message with a long subject to check quote truncation', previewText: 'A brief message',
   occurredAtUtc: '2026-11-20T00:00:00Z', attachments: [], isRead: true, hasThreadReplies: false,
@@ -27,12 +29,72 @@ async function openFixtureConversation(page: Page, withCopy = false, withThreadR
         : path.endsWith('/messages') ? [firstMessage, secondMessage] : [conversation]
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
+  await page.route('**/mail-conversations/addresses?*', route => route.fulfill({ json: { code: 200, ok: true, data: [searchAddress], message: '' } }))
   await page.route('**/receiving-management/accounts', route => route.fulfill({ json: { code: 200, ok: true, data: [], message: '' } }))
   await page.goto('/receiving-management/inbox')
   await page.locator('aside').getByText(conversation.displayTitle).click()
   const card = page.locator('.timeline-message').filter({ hasText: message.subject })
   await expect(card).toBeVisible()
   return card
+}
+
+async function expectConversationListFits(pane: Locator): Promise<void> {
+  const layout = await pane.evaluate((element) => {
+    const bounds = element.getBoundingClientRect()
+    const controls = [
+      '.search-bar .q-field',
+      '.search-bar .q-field__focusable-action',
+      '.search-bar > button',
+      '.q-btn-toggle > button:first-child',
+      '.q-btn-toggle > button:last-child',
+      '.conversation-item .q-item__section--side:last-child'
+    ]
+    const clippedControls = controls.filter(selector => {
+      const rect = element.querySelector(selector)?.getBoundingClientRect()
+      return !rect || rect.width === 0 || rect.left < bounds.left - 1 || rect.right > bounds.right + 1
+    })
+    const scroll = element.querySelector('.hover-scroll')
+    return { clippedControls, horizontalOverflow: scroll ? scroll.scrollWidth - scroll.clientWidth : null }
+  })
+  expect(layout).toEqual({ clippedControls: [], horizontalOverflow: 0 })
+}
+
+for (const width of [1440, 800]) {
+  test(`Inbox splitter keeps the conversation list visible during resizing at ${width}px`, async ({ authPage: page }) => {
+    await page.setViewportSize({ width, height: 820 })
+    await openFixtureConversation(page)
+    const splitter = page.locator('.inbox-panel .q-splitter')
+    const pane = splitter.locator('.q-splitter__before')
+    const separator = splitter.locator('.q-splitter__separator')
+    const search = pane.getByRole('textbox')
+    await search.fill('contact')
+    await expect(pane.getByText(searchAddress.email)).toBeVisible()
+
+    const splitterBox = (await splitter.boundingBox())!
+    for (const limit of [0.22, 0.5, 0.22]) {
+      const separatorBox = (await separator.boundingBox())!
+      const y = separatorBox.y + separatorBox.height / 2
+      await page.mouse.move(separatorBox.x + separatorBox.width / 2, y)
+      await page.mouse.down()
+      try {
+        const target = limit === 0.22 ? splitterBox.x + 8 : splitterBox.x + splitterBox.width - 8
+        await page.mouse.move(target, y, { steps: 12 })
+        await expect(splitter).toHaveClass(/q-splitter--active/)
+        const expectedWidth = splitterBox.width * limit
+        await expect.poll(async () => Math.abs((await pane.evaluate(el => el.clientWidth)) - expectedWidth)).toBeLessThanOrEqual(1)
+        await expectConversationListFits(pane)
+      } finally {
+        await page.mouse.up()
+      }
+      await expect(splitter).not.toHaveClass(/q-splitter--active/)
+      await expectConversationListFits(pane)
+    }
+
+    expect((await search.boundingBox())!.width).toBeGreaterThan(20)
+    await search.fill('another contact')
+    await pane.locator('.q-field__focusable-action').click()
+    await expect(search).toBeEmpty()
+  })
 }
 
 test('Inbox narrow layout preserves message actions and defaults to local deletion', async ({ authPage: page }) => {
@@ -50,9 +112,17 @@ test('Inbox narrow layout preserves message actions and defaults to local deleti
 
 test('Inbox message actions can navigate to a selected thread reply', async ({ authPage: page }) => {
   const card = await openFixtureConversation(page, false, true)
-  await card.getByRole('button', { name: /更多操作|More actions/ }).click()
-  await page.getByText(/下一封|Next message/i, { exact: true }).click()
-  await page.getByRole('button', { name: /^Another inbox message / }).click()
+  const moreActions = card.getByRole('button', { name: /更多操作|More actions/ })
+  const menu = page.locator('.q-menu')
+  const nextMessage = menu.getByRole('button', { name: /下一封|Next message/i })
+  const back = menu.getByRole('button', { name: /更多操作|More actions/ })
+  await moreActions.click()
+  await expect(moreActions).toHaveAttribute('aria-expanded', 'true')
+  await nextMessage.click()
+  await back.click()
+  await nextMessage.click()
+  await menu.getByRole('button', { name: /^Another inbox message/ }).click()
+  await expect(moreActions).toHaveAttribute('aria-expanded', 'false')
   const targetCard = page.locator('.timeline-message').filter({ hasText: secondMessage.subject })
   await expect(targetCard.getByRole('button', { name: /折叠邮件|Collapse message/ })).toHaveAttribute('aria-expanded', 'true')
 })

@@ -10,7 +10,7 @@
 
 - `api/` 存放 HTTP 客户端
 - `boot/` 初始化应用服务
-- `components/` 存放跨页面或全局复用的 UI
+- `components/` 存放跨页面或全局复用的组件
 - `compositions/` 存放跨页面或全局复用的 Vue 3 组合式 API
 - `layouts/` 定义页面外壳
 - `pages/` 存放路由级页面，页面私有组件和 composable 默认随页面放置
@@ -97,12 +97,14 @@ export function useReportContextMenu() {
 ## 组件复用
 
 1. 通用表格展示先读取 src/components/tableComponents/README.md，再以 src/components/tableComponents/tableExample.vue 为初始化模板，复用 src/compositions/qTableUtils
-2. 右键菜单组件，读取 src/components/contextMenu/README.md 使用说明进行复用
+2. 右键或者弹出菜单，读取 src/components/contextMenu/README.md 使用说明进行复用
 3. 若要使用弹窗，读取 src/components/lowCode/README.md 使用说明进行复用
 4. 对于按钮，优先复用 `src/web/src/components/buttons/` 下实际存在的语义按钮组件；没有合适的语义按钮时使用 `CommonBtn`，不要在页面中直接新增 `q-btn`。
 5. 将既有 `q-btn` 重构为 `CommonBtn` 时，若按钮内包含 `q-tooltip`，删除嵌套的 `q-tooltip`，并将提示内容通过 `CommonBtn` 的 `:tooltip` 属性传入。
 6. `src/web/src/components/buttons/` 下的按钮组件已自动注册，在模板中直接使用，不需要手动导入。
 7. `src/web/src/pages/login/loginIndex.vue` 中的登录按钮是保留原 `q-btn` 实现的明确例外。
+8. 在开发功能时，优先复用 src/components/ 目录下的既有组件
+9. 可跨页面复用的组件抽象到 src/components/ 目录下，对于页面内多次重复的组件，抽象到页面私有组件目录下
 
 ## Quasar 组件使用
 

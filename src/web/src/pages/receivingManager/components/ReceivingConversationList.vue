@@ -1,5 +1,5 @@
 <template>
-  <aside class="column full-height min-width-0">
+  <aside class="column no-wrap full-height min-width-0">
     <div class="search-bar row no-wrap items-center q-pa-sm">
       <q-avatar color="primary" text-color="white" size="32px" class="cursor-pointer" tabindex="0">
         {{ receivingAccountLabel }}
@@ -152,6 +152,7 @@ function conversationTags(conversation: IMailConversation) {
 aside {
   width: 100%;
   overflow: hidden;
+  container-type: inline-size;
 
   .conversation-item {
     padding: 8px 12px;
@@ -160,6 +161,16 @@ aside {
 
 .search-bar {
   gap: 6px;
+}
+
+@container (max-width: 200px) {
+  .search-bar :deep(.q-field__prepend) {
+    display: none;
+  }
+
+  .search-bar :deep(.q-field__control) {
+    padding-inline: 6px;
+  }
 }
 
 .contact-label {

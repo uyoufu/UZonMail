@@ -1,6 +1,6 @@
 # ContextMenu 使用说明
 
-基于 Quasar `q-menu` 的右键菜单封装，支持单值与多选两种场景。组件不抛出事件，菜单行为由 `items` 中每个菜单项的 `onClick` 定义。
+基于 Quasar `q-menu` 的共享菜单，默认由右键打开，支持单值与多选。菜单动作由 `items` 中每个菜单项的 `onClick` 定义。
 
 ## 基本用法
 
@@ -37,6 +37,16 @@ const tagContextItems: IContextMenuItem<TagItem>[] = [
   }
 ]
 </script>
+```
+
+## 按钮点击菜单
+
+在按钮内放置带 `open-on-click` 的 `ContextMenu`。可选的 `v-model` 用于读取或控制打开状态。
+
+```vue
+<CommonBtn icon="more_vert" aria-label="更多操作" aria-haspopup="true" :aria-expanded="isMenuOpen">
+  <ContextMenu v-model="isMenuOpen" open-on-click :items="items" :value="row" />
+</CommonBtn>
 ```
 
 ## 多选与批量操作
@@ -92,6 +102,8 @@ const rowContextItems: IContextMenuItem<RowItem>[] = [
 | ---------------- | ----------------------- | ---- | ----------- | -------------------------------------------------------------------------- |
 | `items`          | `IContextMenuItem<T>[]` | 是   | -           | 菜单项配置列表。                                                           |
 | `value`          | `T`                     | 否   | `{}`        | 当前业务对象，传给 `vif` 和 `onClick`。                                    |
+| `openOnClick`    | `boolean`               | 否   | `false`     | 通过点击锚点打开菜单。 |
+| `modelValue`     | `boolean`（v-model）    | 否   | `false`     | 菜单是否打开。 |
 | `targetClass`    | `string`                | 否   | `undefined` | 目标元素 class 控制项：右键目标或其父级匹配时才会显示菜单。                |
 | `selectedValues` | `T[]`（v-model）        | 否   | `[]`        | 多选值；传入后 `targetValues` 使用该数组，未传入或为空时回退为 `[value]`。 |
 
@@ -109,10 +121,13 @@ export const ContextMenuWhen = {
 export interface IContextMenuItem<T = Record<string, any>> {
   name: string
   label: string
+  caption?: string
   tooltip?: string | string[] | ((params?: T) => Promise<string[]>)
   color?: string
   icon?: string
   when?: keyof typeof ContextMenuWhen
+  disabled?: boolean
+  closeOnClick?: boolean
   onClick: (value: T, context: IActionContext<T>) => Promise<void | boolean> | void | boolean
   vif?: (value: T) => boolean
 }
@@ -129,6 +144,9 @@ export interface IActionContext<TValue> {
 | --------- | ----------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------- |
 | `name`    | `string`                                                    | 是   | 唯一标识，同时作为列表渲染 `key`。                                                                                         |
 | `label`   | `string`                                                    | 是   | 菜单显示文本。                                                                                                             |
+| `caption` | `string`                                                    | 否   | 标题下方的辅助文字。 |
+| `disabled` | `boolean`                                                 | 否   | 禁用此菜单项。 |
+| `closeOnClick` | `boolean`                                            | 否   | 在执行命令前关闭菜单，适用于打开弹窗等操作。 |
 | `tooltip` | `string \| string[] \| ((params?: T) => Promise<string[]>)` | 否   | 传给 `AsyncTooltip` 显示。                                                                                                 |
 | `color`   | `string`                                                    | 否   | 文字/图标颜色。未设置时在 `primary`、`secondary`、`accent` 中自动分配，并尽量与相邻项不同。                                |
 | `icon`    | `string`                                                    | 否   | Quasar 图标名。                                                                                                            |
@@ -139,8 +157,8 @@ export interface IActionContext<TValue> {
 ## 点击与关闭
 
 - `onClick` 可同步或异步。
-- 返回 `false` 时菜单不关闭；正常完成则关闭。
-- 抛出异常时菜单保持打开，不向外抛错，也不提示。
+- 点击模式下，设置了 `closeOnClick` 的菜单项在执行前关闭菜单。其余菜单项在正常完成时关闭，返回 `false` 或抛出异常时保持打开。
+- 右键模式下，点击菜单项即关闭菜单。
 - 多选下 `targetValues` 始终为当前选中集合（未选时回退为 `[value]`）。
 
 ## 条件显示
