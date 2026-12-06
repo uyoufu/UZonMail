@@ -8,7 +8,7 @@ using UzonMail.Utils.Web.Service;
 namespace UzonMail.CorePlugin.Services.MailConversations;
 
 /// <summary>
-/// 管理用户级联系人标签，并保证联系人和标签不能跨用户关联。
+/// 管理用户级邮件标签及其与联系人、会话分类的关联。
 /// </summary>
 public sealed class MailTagService(SqlContext db) : IScopedService
 {
@@ -85,6 +85,10 @@ public sealed class MailTagService(SqlContext db) : IScopedService
             .MailContactTags.Where(x => x.MailTagId == tagId)
             .ToListAsync(cancellationToken);
         db.MailContactTags.RemoveRange(relations);
+        var categoryRelations = await db
+            .MailConversationCategoryTags.Where(x => x.MailTagId == tagId)
+            .ToListAsync(cancellationToken);
+        db.MailConversationCategoryTags.RemoveRange(categoryRelations);
         db.MailTags.Remove(tag);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -137,33 +141,78 @@ public sealed class MailTagService(SqlContext db) : IScopedService
                     .MailContacts.Include(x => x.Tags)
                     .SingleOrDefaultAsync(x => x.UserId == userId && x.Id == contactId, ct)
                 ?? throw new KnownException("邮件联系人不存在");
-            var ids = request.Tags.Select(x => x.Id).OfType<long>().ToHashSet();
-            var owned = await db
-                .MailTags.Where(x => x.UserId == userId && ids.Contains(x.Id))
-                .ToDictionaryAsync(x => x.Id, ct);
-            if (owned.Count != ids.Count)
-                throw new KnownException("包含无效的联系人标签");
+            var tags = await ResolveSelectionAsync(userId, organizationId, request, ct);
+            var ids = tags.Where(x => x.Id != 0).Select(x => x.Id).ToHashSet();
             db.MailContactTags.RemoveRange(contact.Tags.Where(x => !ids.Contains(x.MailTagId)));
             var relatedIds = contact.Tags.Select(x => x.MailTagId).ToHashSet();
-            var tags = new List<MailTag>();
-            foreach (var item in request.Tags)
-            {
-                var tag = item.Id is long id
-                    ? owned[id]
-                    : new MailTag { UserId = userId, OrganizationId = organizationId };
-                if (item.Definition is not null)
-                    ApplyDefinition(tag, item.Definition);
-                else if (tag.Id == 0)
-                    throw new KnownException("新标签缺少定义");
-                if (tag.Id == 0 || relatedIds.Add(tag.Id))
-                    db.MailContactTags.Add(
-                        new MailContactTag { MailContactId = contactId, MailTag = tag }
-                    );
-                tags.Add(tag);
-            }
+            db.MailContactTags.AddRange(
+                tags.Where(x => x.Id == 0 || !relatedIds.Contains(x.Id))
+                    .Select(x => new MailContactTag { MailContactId = contactId, MailTag = x })
+            );
             await db.SaveChangesAsync(ct);
-            return tags.Distinct().Select(ToDto).ToList();
+            return tags.Select(ToDto).ToList();
         });
+
+    /// <summary>Replaces the owner's category tag selection and saves any shared tag definitions.</summary>
+    public Task<List<MailTagDto>> SaveCategorySelectionAsync(
+        long userId,
+        long organizationId,
+        long categoryId,
+        SaveContactTagSelection request,
+        CancellationToken ct
+    ) =>
+        db.RunTransaction(async _ =>
+        {
+            var category =
+                await db
+                    .MailConversationCategories.Include(x => x.Tags)
+                    .SingleOrDefaultAsync(x => x.Id == categoryId && x.UserId == userId, ct)
+                ?? throw new KnownException("会话分类不存在");
+            var tags = await ResolveSelectionAsync(userId, organizationId, request, ct);
+            var ids = tags.Where(x => x.Id != 0).Select(x => x.Id).ToHashSet();
+            db.MailConversationCategoryTags.RemoveRange(
+                category.Tags.Where(x => !ids.Contains(x.MailTagId))
+            );
+            var relatedIds = category.Tags.Select(x => x.MailTagId).ToHashSet();
+            db.MailConversationCategoryTags.AddRange(
+                tags.Where(x => x.Id == 0 || !relatedIds.Contains(x.Id))
+                    .Select(x => new MailConversationCategoryTag
+                    {
+                        CategoryId = categoryId,
+                        MailTag = x
+                    })
+            );
+            await db.SaveChangesAsync(ct);
+            return tags.Select(ToDto).ToList();
+        });
+
+    private async Task<List<MailTag>> ResolveSelectionAsync(
+        long userId,
+        long organizationId,
+        SaveContactTagSelection request,
+        CancellationToken ct
+    )
+    {
+        var ids = request.Tags.Select(x => x.Id).OfType<long>().ToHashSet();
+        var owned = await db
+            .MailTags.Where(x => x.UserId == userId && ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ct);
+        if (owned.Count != ids.Count)
+            throw new KnownException("包含无效的邮件标签");
+        var tags = new List<MailTag>();
+        foreach (var item in request.Tags)
+        {
+            var tag = item.Id is long id
+                ? owned[id]
+                : new MailTag { UserId = userId, OrganizationId = organizationId };
+            if (item.Definition is not null)
+                ApplyDefinition(tag, item.Definition);
+            else if (tag.Id == 0)
+                throw new KnownException("新标签缺少定义");
+            tags.Add(tag);
+        }
+        return tags.Distinct().ToList();
+    }
 
     private static MailTagDto ToDto(MailTag tag) =>
         new(tag.Id, tag.Name, tag.Color, tag.Icon, tag.DisplayMode);

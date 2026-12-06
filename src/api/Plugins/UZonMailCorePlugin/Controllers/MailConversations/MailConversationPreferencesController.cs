@@ -26,6 +26,19 @@ public sealed class MailConversationPreferencesController(
         return true.ToSuccessResponse();
     }
 
+    [HttpPatch("categories/{id:long}/preferences")]
+    public async Task<ActionResult<ResponseResult<bool>>> UpdateCategory(
+        long id,
+        ConversationCategoryPreferencesRequest request,
+        CancellationToken ct
+    )
+    {
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+        await preferences.UpdateCategoryAsync(tokenService.GetUserSqlId(), id, request, ct);
+        return true.ToSuccessResponse();
+    }
+
     [HttpGet("categories")]
     public async Task<ResponseResult<List<ConversationCategoryDto>>> Categories(
         long? emailAccountId,
@@ -44,7 +57,7 @@ public sealed class MailConversationPreferencesController(
         ).ToSuccessResponse();
 
     [HttpGet("category-choices")]
-    public async Task<ResponseResult<List<ConversationCategoryDto>>> Choices(
+    public async Task<ResponseResult<List<ConversationCategoryChoiceDto>>> Choices(
         CancellationToken ct
     ) => (await preferences.GetChoicesAsync(tokenService.GetUserSqlId(), ct)).ToSuccessResponse();
 

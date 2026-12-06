@@ -19,4 +19,26 @@ public sealed record ConversationCategoryRequest(
     [StringLength(100)] string? Name
 );
 
-public sealed record ConversationCategoryDto(long Id, string Name, bool HasUnread);
+/// <summary>Omitted fields preserve their values. An empty remark clears the saved note.</summary>
+public sealed record ConversationCategoryPreferencesRequest(
+    [StringLength(100)] string? Name,
+    [StringLength(2000)] string? Remark,
+    MailConversationPriority? Priority,
+    bool? IsPinned,
+    bool? IsMuted,
+    bool? IsManuallyUnread
+);
+
+public sealed record ConversationCategoryChoiceDto(long Id, string Name, bool HasUnread);
+
+public sealed record ConversationCategoryDto(
+    long Id,
+    string Name,
+    bool HasUnread,
+    string? Remark,
+    MailConversationPriority Priority,
+    bool IsPinned,
+    bool IsMuted,
+    bool IsManuallyUnread,
+    List<MailTagDto> Tags
+);

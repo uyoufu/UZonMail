@@ -89,6 +89,7 @@ namespace UzonMail.DB.SQL
         public DbSet<MailContactTag> MailContactTags { get; set; }
         public DbSet<MailConversation> MailConversations { get; set; }
         public DbSet<MailConversationCategory> MailConversationCategories { get; set; }
+        public DbSet<MailConversationCategoryTag> MailConversationCategoryTags { get; set; }
         public DbSet<MailConversationParticipant> MailConversationParticipants { get; set; }
         public DbSet<MailConversationMessage> MailConversationMessages { get; set; }
 

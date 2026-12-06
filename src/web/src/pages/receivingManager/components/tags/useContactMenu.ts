@@ -11,7 +11,8 @@ export function useContactMenu(onSaved: () => void) {
       icon: 'label',
       label: t('pages.receivingManagement.addTag'),
       onClick: async (contact) => {
-        const result = await showComponentDialog(TagManagerDialog, { contact })
+        const { id, displayName, email, tags } = contact
+        const result = await showComponentDialog(TagManagerDialog, { target: { id, name: displayName || email, tags } })
         if (result.ok) onSaved()
       }
     }

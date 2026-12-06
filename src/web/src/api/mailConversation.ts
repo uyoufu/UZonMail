@@ -8,6 +8,7 @@ export const MailTagDisplayMode = { Name: 0, Icon: 1, IconAndName: 2 } as const
 export type MailTagDisplayMode = typeof MailTagDisplayMode[keyof typeof MailTagDisplayMode]
 export interface IMailTagDefinition { name: string, color: string, icon?: string, displayMode: MailTagDisplayMode }
 export interface IMailTag extends IMailTagDefinition { id: number }
+export interface IMailTagSelectionItem { id?: number, definition?: IMailTagDefinition }
 export interface IInboxAddress { email: string, name?: string, contactId?: number, tags: IMailTag[] }
 export interface IInboxSender { id: number, email: string, name?: string }
 
@@ -26,8 +27,12 @@ export function markInboxMessageOpened (messageId: number) {
 export function deleteInboxMessage (messageId: number, deleteOnServer: boolean) {
   return httpClient.delete('/mail-conversations/messages/' + messageId, { params: { deleteOnServer } })
 }
-export function saveContactTagSelection (contactId: number, tags: { id?: number, definition?: IMailTagDefinition }[]) {
+export function saveContactTagSelection (contactId: number, tags: IMailTagSelectionItem[]) {
   return httpClient.put<IMailTag[]>('/mail-tags/contacts/' + contactId + '/selection', { data: { tags } })
+}
+/** Saves the category's tag assignments using the shared mail tag library. */
+export function saveCategoryTagSelection(categoryId: number, tags: IMailTagSelectionItem[]) {
+  return httpClient.put<IMailTag[]>(`/mail-tags/categories/${categoryId}/selection`, { data: { tags } })
 }
 export interface IMailContact { id: number, email: string, displayName?: string, tags: IMailTag[] }
 export interface IReceivingAccount { emailAccountId: number, receivingAccountId: number, email: string, name?: string, protocol: number, status: number, lastSuccessfulSyncAtUtc?: string, lastError?: string, isSupported: boolean }
@@ -65,8 +70,18 @@ export function synchronizeReceivingAccount (receivingAccountId: number) { retur
 export function getMailConversations (params: { conversationId?: number, emailAccountId?: number, tagId?: number, unreadOnly?: boolean, filter?: string, categoryId?: number, beforeAtUtc?: string, beforeId?: number, beforePinned?: boolean, beforePriority?: number, limit?: number }) { return httpClient.get<IMailConversation[]>('/mail-conversations', { params }) }
 /** Gets a chronological page of conversation messages, optionally before an exclusive cursor. */
 export function getMailMessages (conversationId: number, params: IMailMessagePageQuery = {}) { return httpClient.get<IMailMessage[]>(`/mail-conversations/${conversationId}/messages`, { params }) }
-export interface IMailConversationCategory { id: number, name: string, hasUnread: boolean }
+export interface IMailConversationCategoryChoice { id: number, name: string, hasUnread: boolean }
+export interface IMailConversationCategory extends IMailConversationCategoryChoice {
+  remark?: string
+  priority: number
+  isPinned: boolean
+  isMuted: boolean
+  isManuallyUnread: boolean
+  tags: IMailTag[]
+}
 export type IMailConversationPreferences = Partial<Pick<IMailConversation, 'customTitle' | 'remark' | 'priority' | 'isPinned' | 'isMuted' | 'isManuallyUnread'>>
+export type IMailConversationCategoryPreferences = Partial<Pick<IMailConversationCategory,
+  'name' | 'remark' | 'priority' | 'isPinned' | 'isMuted' | 'isManuallyUnread'>>
 export function updateConversationPreferences(id: number, data: IMailConversationPreferences) {
   return httpClient.patch<boolean>('/mail-conversations/' + id + '/preferences', { data })
 }
@@ -74,7 +89,11 @@ export function getConversationCategories(params: { emailAccountId?: number, fil
   return httpClient.get<IMailConversationCategory[]>('/mail-conversations/categories', { params })
 }
 export function getConversationCategoryChoices() {
-  return httpClient.get<IMailConversationCategory[]>('/mail-conversations/category-choices')
+  return httpClient.get<IMailConversationCategoryChoice[]>('/mail-conversations/category-choices')
+}
+/** Applies the supplied category preferences; omitted fields keep their saved values. */
+export function updateConversationCategoryPreferences(id: number, data: IMailConversationCategoryPreferences) {
+  return httpClient.patch<boolean>(`/mail-conversations/categories/${id}/preferences`, { data })
 }
 export function moveConversation(id: number, data: { categoryId?: number, name?: string }) {
   return httpClient.put<boolean>('/mail-conversations/' + id + '/category', { data })

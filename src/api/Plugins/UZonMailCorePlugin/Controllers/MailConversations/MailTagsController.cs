@@ -8,7 +8,7 @@ using UzonMail.Utils.Web.ResponseModel;
 namespace UzonMail.CorePlugin.Controllers.MailConversations;
 
 /// <summary>
-/// 用户级邮件联系人标签。
+/// 用户级邮件标签。
 /// </summary>
 public sealed class MailTagsController(TokenService tokenService, MailTagService tagService)
     : ControllerBaseV1
@@ -86,4 +86,20 @@ public sealed class MailTagsController(TokenService tokenService, MailTagService
         );
         return true.ToSuccessResponse();
     }
+
+    [HttpPut("categories/{categoryId:long}/selection")]
+    public async Task<ResponseResult<List<MailTagDto>>> SaveCategorySelection(
+        long categoryId,
+        [FromBody] SaveContactTagSelection request,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await tagService.SaveCategorySelectionAsync(
+                tokenService.GetUserSqlId(),
+                tokenService.GetOrganizationId(),
+                categoryId,
+                request,
+                cancellationToken
+            )
+        ).ToSuccessResponse();
 }

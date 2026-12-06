@@ -413,13 +413,13 @@ test('Inbox edits a conversation note and opens its folded category', async ({ a
     const body: { categoryId?: number, name?: string, remark?: string } = route.request().postDataJSON()
     if (url.pathname.endsWith('/preferences')) remark = body.remark ?? ''
     if (url.pathname.endsWith('/category')) {
-      expect(body.name).toBe(category.name)
-      categoryId = category.id
+      if (body.name) expect(body.name).toBe(category.name)
+      categoryId = body.name ? category.id : undefined
     }
     const data = url.pathname.endsWith('/category-choices') || url.pathname.endsWith('/accounts') ? []
       : url.pathname.endsWith('/categories') ? (categoryId ? [category] : [])
       : url.pathname.endsWith('/preferences') || url.pathname.endsWith('/category') ? true
-      : !categoryId || url.searchParams.get('categoryId') === String(category.id)
+      : url.searchParams.get('categoryId') === (categoryId === undefined ? null : String(categoryId))
         ? [{ ...conversation, categoryId, remark }] : []
     await route.fulfill({ json: { code: 200, ok: true, data, message: '' } })
   })
@@ -445,5 +445,10 @@ test('Inbox edits a conversation note and opens its folded category', async ({ a
   await confirm.click()
   await expect(row).toHaveCount(0)
   await inbox.getByText(category.name).click()
+  await expect(row).toBeVisible()
+  await row.click({ button: 'right' })
+  await page.locator('.q-menu .q-item').filter({ has: page.locator('.q-icon').getByText('folder_off', { exact: true }) }).click()
+  await expect(row).toHaveCount(0)
+  await inbox.locator('.q-item').filter({ hasText: /返回会话列表|Back to conversations/i }).click()
   await expect(row).toBeVisible()
 })

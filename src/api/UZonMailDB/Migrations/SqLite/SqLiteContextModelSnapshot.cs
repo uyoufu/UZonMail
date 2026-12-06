@@ -2825,6 +2825,15 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<bool>("IsHidden")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsManuallyUnread")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -2843,6 +2852,15 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<long>("OrganizationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("UserId")
                         .HasColumnType("INTEGER");
 
@@ -2852,6 +2870,21 @@ namespace UzonMail.DB.Migrations.SqLite
                         .IsUnique();
 
                     b.ToTable("MailConversationCategories");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategoryTag", b =>
+                {
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MailTagId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("CategoryId", "MailTagId");
+
+                    b.HasIndex("MailTagId");
+
+                    b.ToTable("MailConversationCategoryTags");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", b =>
@@ -4061,6 +4094,23 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Navigation("EmailAccount");
                 });
 
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategoryTag", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailTag", "MailTag")
+                        .WithMany()
+                        .HasForeignKey("MailTagId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("MailTag");
+                });
+
             modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", b =>
                 {
                     b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
@@ -4215,6 +4265,11 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Navigation("Messages");
 
                     b.Navigation("Participants");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", b =>
+                {
+                    b.Navigation("Tags");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailTag", b =>

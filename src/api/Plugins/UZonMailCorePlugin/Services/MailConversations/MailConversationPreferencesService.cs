@@ -30,6 +30,43 @@ public sealed class MailConversationPreferencesService(SqlContext db) : IScopedS
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Updates the owner's category preferences independently of its members.</summary>
+    public async Task UpdateCategoryAsync(
+        long userId,
+        long id,
+        ConversationCategoryPreferencesRequest request,
+        CancellationToken ct
+    )
+    {
+        if (request.Priority is { } priority && !Enum.IsDefined(priority))
+            throw new KnownException("会话优先级无效");
+        var category =
+            await Categories(userId).SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new KnownException("会话分类不存在");
+        if (request.Name is not null)
+        {
+            var name = request.Name.Trim();
+            if (name.Length is 0 or > 100)
+                throw new KnownException("分类名称长度应为 1-100 个字符");
+            var normalized = name.ToUpperInvariant();
+            if (
+                await Categories(userId)
+                    .AsNoTracking()
+                    .AnyAsync(x => x.Id != id && x.NormalizedName == normalized, ct)
+            )
+                throw new KnownException("分类名称已存在");
+            category.Name = name;
+            category.NormalizedName = normalized;
+        }
+        if (request.Remark is not null)
+            category.Remark = NullIfBlank(request.Remark);
+        category.Priority = request.Priority ?? category.Priority;
+        category.IsPinned = request.IsPinned ?? category.IsPinned;
+        category.IsMuted = request.IsMuted ?? category.IsMuted;
+        category.IsManuallyUnread = request.IsManuallyUnread ?? category.IsManuallyUnread;
+        await db.SaveChangesAsync(ct);
+    }
+
     public Task<List<ConversationCategoryDto>> GetCategoriesAsync(
         long userId,
         long? accountId,
@@ -41,8 +78,6 @@ public sealed class MailConversationPreferencesService(SqlContext db) : IScopedS
         var owned = db.MailConversations.Where(x => x.UserId == userId && x.CategoryId != null);
         if (accountId is not null)
             owned = owned.Where(x => x.EmailAccountId == accountId);
-        if (unreadOnly)
-            owned = owned.Where(x => x.IsManuallyUnread || x.UnreadCount > 0);
         owned = MailConversationListService
             .FilterConversations(owned, filter)
             .Where(x => x.Messages.Any(message => !message.IsHidden));
@@ -57,8 +92,28 @@ public sealed class MailConversationPreferencesService(SqlContext db) : IScopedS
         return (
             from category in Categories(userId)
             join match in matching on (long?)category.Id equals match.Id
-            orderby match.Latest descending, category.Id descending
-            select new ConversationCategoryDto(category.Id, category.Name, match.HasUnread)
+            where !unreadOnly || category.IsManuallyUnread || match.HasUnread
+            orderby category.IsPinned descending, category.Priority descending, match.Latest descending, category.Id descending
+            select new ConversationCategoryDto(
+                category.Id,
+                category.Name,
+                category.IsManuallyUnread || match.HasUnread,
+                category.Remark,
+                category.Priority,
+                category.IsPinned,
+                category.IsMuted,
+                category.IsManuallyUnread,
+                category
+                    .Tags.OrderBy(x => x.MailTag.Name)
+                    .Select(x => new MailTagDto(
+                        x.MailTagId,
+                        x.MailTag.Name,
+                        x.MailTag.Color,
+                        x.MailTag.Icon,
+                        x.MailTag.DisplayMode
+                    ))
+                    .ToList()
+            )
         )
             .AsNoTracking()
             .ToListAsync(ct);
@@ -122,10 +177,13 @@ public sealed class MailConversationPreferencesService(SqlContext db) : IScopedS
         await db.SaveChangesAsync(ct);
     }
 
-    public Task<List<ConversationCategoryDto>> GetChoicesAsync(long userId, CancellationToken ct) =>
+    public Task<List<ConversationCategoryChoiceDto>> GetChoicesAsync(
+        long userId,
+        CancellationToken ct
+    ) =>
         Categories(userId)
             .OrderBy(x => x.Name)
-            .Select(x => new ConversationCategoryDto(x.Id, x.Name, false))
+            .Select(x => new ConversationCategoryChoiceDto(x.Id, x.Name, false))
             .AsNoTracking()
             .ToListAsync(ct);
 

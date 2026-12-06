@@ -1,10 +1,10 @@
 <template>
   <q-dialog ref="dialogRef" @hide="onDialogHide">
-    <q-card class="inbox-tag-dialog">
+    <q-card class="inbox-tag-dialog" :class="{ 'is-editing': !!active }">
       <TitleBar :title="t('pages.receivingManagement.tags')" @close="onDialogCancel" />
       <div class="dialog-columns q-pa-sm">
         <section class="column q-gutter-y-sm">
-          <div class="text-weight-medium">{{ contact.displayName || contact.email }}</div>
+          <div class="text-weight-medium">{{ target.name }}</div>
           <q-select v-model="selected" :options="options" option-label="name" option-value="id"
             multiple use-input hide-selected dense options-dense outlined hide-bottom-space
             :label="t('pages.receivingManagement.tags')" @filter="onFilter" @new-value="onNewTag" />
@@ -43,15 +43,15 @@
 import { useDialogPluginComponent } from 'quasar'
 import TitleBar from 'src/components/windowLike/TitleBar.vue'
 import ColorPicker from 'src/components/colorPicker/ColorPicker.vue'
-import { getMailTags, MailTagDisplayMode, saveContactTagSelection, type IMailContact, type IMailTag } from 'src/api/mailConversation'
+import { getMailTags, MailTagDisplayMode, saveCategoryTagSelection, saveContactTagSelection, type IMailTag } from 'src/api/mailConversation'
 import { t } from 'src/i18n/helpers'
 import MailTagChip from './tags/MailTagChip.vue'
 import { getMaterialIcon, materialIcons } from './tags/materialIcons'
 
-const { contact } = defineProps<{ contact: IMailContact }>()
+const { target } = defineProps<{ target: { id: number, name: string, tags: IMailTag[], isCategory?: boolean } }>()
 defineEmits([...useDialogPluginComponent.emits])
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent()
-const selected = ref(contact.tags.map(tag => ({ ...tag })))
+const selected = ref(target.tags.map(tag => ({ ...tag })))
 const tags = ref<IMailTag[]>([])
 const options = ref<IMailTag[]>([])
 const activeId = ref<number>()
@@ -95,7 +95,8 @@ function onRemove(id: number) {
 async function onSave() {
   isSaving.value = true
   try {
-    await saveContactTagSelection(contact.id, selected.value.map(({ id, ...definition }) => {
+    const saveSelection = target.isCategory ? saveCategoryTagSelection : saveContactTagSelection
+    await saveSelection(target.id, selected.value.map(({ id, ...definition }) => {
       const original = tags.value.find(tag => tag.id === id)
       if (!original) return { definition }
       const changed = original.name !== definition.name || original.color !== definition.color
@@ -118,8 +119,26 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="scss">
-.inbox-tag-dialog { width: min(760px, 100%); max-width: 95vw; }
-.dialog-columns { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inbox-tag-dialog {
+  width: 400px;
+  max-width: 95vw;
+}
+
+.dialog-columns {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (width > 600px) {
+  .inbox-tag-dialog.is-editing {
+    width: 760px;
+
+    .dialog-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
 .tag-selection { max-height: 40vh; overflow: auto; }
-@media (max-width: 600px) { .dialog-columns { grid-template-columns: minmax(0, 1fr); } }
 </style>

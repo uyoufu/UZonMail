@@ -4,12 +4,10 @@ import {
 } from 'src/api/mailConversation'
 import type { IContextMenuItem } from 'src/components/contextMenu/types'
 import { LowCodeFieldType } from 'src/components/lowCode/types'
-import { t } from 'src/i18n/helpers'
 import { showDialog } from 'src/utils/dialog'
 import { useContactMenu } from './tags/useContactMenu'
+import { editConversationText, receivingLabel as label, useConversationPreferenceMenu } from './useConversationPreferenceMenu'
 
-type ReceivingLabel<Key> = Key extends `pages.receivingManagement.${infer Name}` ? Name : never
-const label = (name: ReceivingLabel<Parameters<typeof t>[0]>) => t(`pages.receivingManagement.${name}`)
 const NewCategory = -1
 
 /** Supplies the whole-row menu and the note editor used by its inline button. */
@@ -21,30 +19,11 @@ export function useConversationMenu(onSaved: () => void) {
     onSaved()
   }
 
-  async function editText(row: IMailConversation, field: 'customTitle' | 'remark') {
-    const heading = label(field === 'remark' ? 'conversationRemark' : 'renameConversation')
-    const result = await showDialog({
-      title: heading, oneColumn: true,
-      fields: [{ name: 'value', label: heading, value: row[field] ?? '',
-        type: field === 'remark' ? LowCodeFieldType.textarea : LowCodeFieldType.text,
-        validate: (_, value) => ({
-          ok: String(value ?? '').trim().length <= (field === 'remark' ? 2000 : 200),
-          message: label('conversationInputTooLong')
-        })
-      }]
-    })
-    if (result.ok) await save(row, { [field]: String(result.data.value ?? '') })
-  }
+  const { menu: preferences, editRemark } = useConversationPreferenceMenu<IMailConversation>(save)
 
-  async function onPriority(row: IMailConversation) {
-    const title = label('conversationPriority')
-    const result = await showDialog({
-      title, oneColumn: true, fields: [{ name: 'priority', label: title, type: LowCodeFieldType.selectOne,
-        mapOptions: true, emitValue: true, value: row.priority ?? 1,
-        options: (['priorityLow', 'priorityNormal', 'priorityHigh'] as const).map((key, value) => ({ label: label(key), value }))
-      }]
-    })
-    if (result.ok) await save(row, { priority: Number(result.data.priority) })
+  async function onRename(row: IMailConversation) {
+    const customTitle = await editConversationText(label('renameConversation'), row.customTitle ?? '', 200)
+    if (customTitle !== undefined) await save(row, { customTitle })
   }
 
   async function onCategory(row: IMailConversation) {
@@ -72,14 +51,8 @@ export function useConversationMenu(onSaved: () => void) {
   }
 
   const menu = computed<IContextMenuItem<IMailConversation>[]>(() => [
-    { name: 'rename', icon: 'edit', label: label('renameConversation'), closeOnClick: true, onClick: row => editText(row, 'customTitle') },
-    { name: 'remark', icon: 'sticky_note_2', label: label('conversationRemark'), closeOnClick: true, onClick: row => editText(row, 'remark') },
-    { name: 'priority', icon: 'flag', label: label('conversationPriority'), closeOnClick: true, onClick: onPriority },
-    { name: 'pin', icon: 'push_pin', label: label('pinConversation'), vif: row => !row.isPinned, onClick: row => save(row, { isPinned: true }) },
-    { name: 'unpin', icon: 'push_pin', label: label('unpinConversation'), vif: row => !!row.isPinned, onClick: row => save(row, { isPinned: false }) },
-    { name: 'mute', icon: 'notifications_off', label: label('muteConversation'), vif: row => !row.isMuted, onClick: row => save(row, { isMuted: true }) },
-    { name: 'unmute', icon: 'notifications', label: label('unmuteConversation'), vif: row => !!row.isMuted, onClick: row => save(row, { isMuted: false }) },
-    { name: 'unread', icon: 'mark_email_unread', label: label('markConversationUnread'), onClick: row => save(row, { isManuallyUnread: true }) },
+    { name: 'rename', icon: 'edit', label: label('renameConversation'), closeOnClick: true, onClick: onRename },
+    ...preferences.value,
     { name: 'category', icon: 'folder', label: label('moveConversationCategory'), closeOnClick: true, onClick: onCategory },
     { name: 'removeCategory', icon: 'folder_off', label: label('removeConversationCategory'), vif: row => !!row.categoryId,
       onClick: async row => { await moveConversation(row.id, {}); onSaved() } },
@@ -101,5 +74,5 @@ export function useConversationMenu(onSaved: () => void) {
       }
     }])
   ])
-  return { menu, editRemark: (row: IMailConversation) => editText(row, 'remark') }
+  return { menu, editRemark }
 }

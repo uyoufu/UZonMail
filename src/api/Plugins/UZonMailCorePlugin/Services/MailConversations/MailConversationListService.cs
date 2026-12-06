@@ -87,11 +87,21 @@ public sealed class MailConversationListService(SqlContext db) : IScopedService
     {
         if (string.IsNullOrWhiteSpace(filter))
             return query;
-        var text = filter.Trim().ToLowerInvariant();
+        var keyword = filter.Trim();
+        var text = keyword.ToLowerInvariant();
+        var categoryText = keyword.ToUpperInvariant();
         return query.Where(x =>
             (x.CustomTitle != null && x.CustomTitle.ToLower().Contains(text))
             || (x.DisplayTitle != null && x.DisplayTitle.ToLower().Contains(text))
             || x.EmailAccount.Email.ToLower().Contains(text)
+            || (
+                x.Category != null
+                && x.Category.UserId == x.UserId
+                && (
+                    x.Category.NormalizedName.Contains(categoryText)
+                    || x.Category.Tags.Any(t => t.MailTag.NormalizedName.Contains(text))
+                )
+            )
             || x.Participants.Any(p =>
                 p.MailContact.NormalizedEmail.Contains(text)
                 || (

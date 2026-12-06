@@ -68,6 +68,7 @@ public sealed class MailConversationIngestionService(SqlContext db)
             );
             conversation = await db
                 .MailConversations.Include(x => x.Participants)
+                .Include(x => x.Category)
                 .FirstOrDefaultAsync(
                     x =>
                         x.UserId == emailAccount.UserId
@@ -120,6 +121,7 @@ public sealed class MailConversationIngestionService(SqlContext db)
             timelineMessage.Direction == MailMessageDirection.Incoming
             && !timelineMessage.IsRead
             && !conversation.IsMuted
+            && conversation.Category?.IsMuted != true
             ? new InboxArrival(
                 conversation.Id,
                 timelineMessage.Id,
@@ -163,6 +165,7 @@ public sealed class MailConversationIngestionService(SqlContext db)
 
         return await db
             .MailConversationMessages.Include(x => x.MailConversation)
+            .ThenInclude(x => x.Category)
             .Where(x =>
                 (
                     x.SendingItem != null

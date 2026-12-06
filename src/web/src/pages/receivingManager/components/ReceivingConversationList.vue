@@ -34,15 +34,26 @@
     </div>
     <div class="col height-0 relative-position hover-scroll">
       <q-list dense class="q-px-xs conversation-list">
-        <q-item v-if="categoryId !== undefined" clickable @click="categoryId = undefined">
-          <q-item-section avatar><q-icon name="arrow_back" /></q-item-section>
+        <q-item v-if="categoryId !== undefined" clickable class="border-radius-4 conversation-item"
+          @click="categoryId = undefined">
+          <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="arrow_back" /></q-item-section>
           <q-item-section>{{ t('pages.receivingManagement.backToConversations') }}</q-item-section>
         </q-item>
-        <q-item v-for="category in categories" :key="category.id" clickable class="conversation-item"
-          @click="categoryId = category.id">
-          <q-item-section avatar><q-icon name="folder" color="primary" /></q-item-section>
-          <q-item-section><q-item-label lines="1">{{ category.name }}</q-item-label></q-item-section>
+        <q-item v-for="category in categories" :key="`category-${category.id}`" clickable
+          class="border-radius-4 conversation-item" @click="onOpenCategory(category)">
+          <q-item-section avatar><q-avatar color="grey-3" text-color="primary" icon="folder" /></q-item-section>
+          <q-item-section class="min-width-0">
+            <div class="row no-wrap items-center">
+              <q-item-label class="text-weight-medium min-width-0" lines="1">{{ category.name }}</q-item-label>
+              <ConversationRowStatus :priority="category.priority" :remark="category.remark"
+                :is-pinned="category.isPinned" :is-muted="category.isMuted" @edit-remark="editCategoryRemark(category)" />
+            </div>
+            <div v-if="category.tags?.length" class="row">
+              <MailTagChip v-for="tag in category.tags" :key="tag.id" :tag="tag" />
+            </div>
+          </q-item-section>
           <q-item-section v-if="category.hasUnread" side><q-badge rounded color="negative" /></q-item-section>
+          <ContextMenu :items="categoryMenu" :value="category" />
         </q-item>
         <q-item-label v-if="addresses.length" header class="q-pa-sm conversation-item">{{
           t('pages.receivingManagement.addresses')
@@ -69,11 +80,8 @@
           <q-item-section class="min-width-0">
             <div class="row no-wrap items-center">
               <q-item-label class="text-weight-medium min-width-0" lines="1">{{ conversation.displayTitle || participantTitle(conversation) }}</q-item-label>
-              <CommonBtn v-if="conversation.remark" icon="sticky_note_2" flat size="sm" class="q-ml-xs"
-                :aria-label="t('pages.receivingManagement.conversationRemark')" :tooltip="conversation.remark" :cache-tip="false"
-                @click.stop="editRemark(conversation)" />
-              <q-icon v-if="conversation.isPinned" name="push_pin" class="q-ml-xs" />
-              <q-icon v-if="conversation.isMuted" name="notifications_off" class="q-ml-xs" />
+              <ConversationRowStatus :priority="conversation.priority" :remark="conversation.remark"
+                :is-pinned="conversation.isPinned" :is-muted="conversation.isMuted" @edit-remark="editRemark(conversation)" />
             </div>
             <div v-if="conversation.participants.length > 1" class="row">
               <span v-for="contact in conversation.participants" :key="contact.id"
@@ -114,9 +122,11 @@
 <script setup lang="ts">
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import ContextMenu from 'src/components/contextMenu/ContextMenu.vue'
+import ConversationRowStatus from './ConversationRowStatus.vue'
 import MailTagChip from './tags/MailTagChip.vue'
 import { useContactMenu } from './tags/useContactMenu'
 import { useConversationMenu } from './useConversationMenu'
+import { useConversationCategoryMenu } from './useConversationCategoryMenu'
 import type { IInboxAddress, IMailConversation, IMailConversationCategory, IReceivingAccount } from 'src/api/mailConversation'
 import { formatDate } from 'src/utils/format'
 import { useI18n } from 'vue-i18n'
@@ -146,7 +156,14 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const { menu: conversationMenu, editRemark } = useConversationMenu(() => emit('tags-saved'))
+const { menu: categoryMenu, editRemark: editCategoryRemark, clearManualUnread } =
+  useConversationCategoryMenu(() => emit('tags-saved'))
 const contactMenu = useContactMenu(() => emit('tags-saved'))
+
+async function onOpenCategory(category: IMailConversationCategory) {
+  categoryId.value = category.id
+  await clearManualUnread(category)
+}
 
 const unreadOptions = computed(() => [
   { label: t('pages.receivingManagement.all'), value: false },
