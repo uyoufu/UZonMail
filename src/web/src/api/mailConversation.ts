@@ -108,7 +108,10 @@ export function getMailMessageContext(conversationId: number, messageId: number)
     '/mail-conversations/' + conversationId + '/messages/' + messageId + '/context'
   )
 }
-export function getMailContent (messageId: number) { return httpClient.get<IMailContent>(`/mail-conversations/messages/${messageId}/content`) }
+/** Loads the full message. Reading panes can display failures inline. */
+export function getMailContent(messageId: number, stopNotifyError = false) {
+  return httpClient.get<IMailContent>(`/mail-conversations/messages/${messageId}/content`, { stopNotifyError })
+}
 export function getMailThreadNeighbors (messageId: number) { return httpClient.get<IMailThreadNeighbors>(`/mail-conversations/messages/${messageId}/thread-neighbors`) }
 export function getMailMessageMetadata (messageId: number) { return httpClient.get<IMailMessageMetadata>(`/mail-conversations/messages/${messageId}/metadata`) }
 /** Loads the server-calculated addresses for both modes of a specific inbox reply. */

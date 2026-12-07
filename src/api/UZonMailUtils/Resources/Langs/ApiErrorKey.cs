@@ -13,5 +13,6 @@ public enum ApiErrorKey
     InvalidCredentials,
     ResourceNotFound,
     ValidationFailed,
-    OperationNotAllowed
+    OperationNotAllowed,
+    RemoteMailMessageUnavailable
 }

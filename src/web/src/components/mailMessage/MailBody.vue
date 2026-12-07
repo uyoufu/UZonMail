@@ -4,8 +4,8 @@
       sandbox="allow-popups allow-popups-to-escape-sandbox allow-scripts"
       class="block full-width full-height no-border bg-white" />
     <div v-else-if="loadError" class="full-height column items-center justify-center q-gutter-sm text-grey-7">
-      <span class="text-caption">{{ t('pages.receivingManagement.mailBodyLoadFailed') }}</span>
-      <CommonBtn icon="refresh" flat :tooltip="t('global.retry')" @click="onRetryLoad" />
+      <span class="text-caption" role="status">{{ loadError }}</span>
+      <CommonBtn icon="refresh" flat :tooltip="t('global.retry')" :aria-label="t('global.retry')" @click="onRetryLoad" />
     </div>
     <q-inner-loading :showing="isLoading" color="primary" />
   </div>
@@ -13,7 +13,9 @@
 
 <script setup lang="ts">
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
+import { HttpClientError } from 'src/api/base/httpClientError'
 import { getMailContent, type IMailContent } from 'src/api/mailConversation'
+import { StatusCode } from 'status-code-enum'
 import {
   MailBodyInteractionType,
   createMailBodyInteractionBridge,
@@ -32,24 +34,26 @@ const { t } = useI18n()
 const bodyFrame = ref<HTMLIFrameElement>()
 const content = ref<IMailContent>()
 const isLoading = ref(false)
-const loadError = ref(false)
+const loadError = ref<string>()
 const bodyChannelId = `mail-body-${Date.now()}-${Math.random().toString(36).slice(2)}`
 const documentHtml = computed(() => content.value ? createDocumentHtml(content.value) : '')
 
 async function loadContent() {
   const messageId = props.messageId
   isLoading.value = true
-  loadError.value = false
+  loadError.value = undefined
   content.value = undefined
   try {
-    const { data } = await getMailContent(messageId)
+    const { data } = await getMailContent(messageId, true)
     if (messageId !== props.messageId) return
     content.value = data
     emit('loaded', data)
-  } catch {
+  } catch (error) {
     if (messageId !== props.messageId) return
     content.value = undefined
-    loadError.value = true
+    loadError.value = error instanceof HttpClientError && error.responseData?.code === StatusCode.ClientErrorNotFound
+      ? error.message
+      : t('pages.receivingManagement.mailBodyLoadFailed')
   } finally {
     if (messageId === props.messageId) isLoading.value = false
   }

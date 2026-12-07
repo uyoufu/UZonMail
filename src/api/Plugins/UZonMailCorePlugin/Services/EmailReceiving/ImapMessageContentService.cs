@@ -7,6 +7,7 @@ using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailReceiving;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.DB.SQL.Core.MailConversations;
+using UzonMail.Utils.Resources.Langs;
 using UzonMail.Utils.Web.Exceptions;
 using UzonMail.Utils.Web.Service;
 
@@ -37,39 +38,31 @@ public sealed class ImapMessageContentService(
         )
             return;
 
-        mailboxMessage.BodyContentStatus = IncomingMailBodyContentStatus.Downloading;
-        await db.SaveChangesAsync(cancellationToken);
-        try
-        {
-            using var connection = await OpenMessageAsync(mailboxMessage, true, cancellationToken);
-            var mimeMessage = await connection.Folder.GetMessageAsync(
-                connection.UniqueId,
+        var markSeen = mailboxMessage.Direction == MailMessageDirection.Incoming;
+        var mimeMessage =
+            await ReadMessageAsync<MimeMessage>(
+                mailboxMessage,
+                markSeen ? FolderAccess.ReadWrite : FolderAccess.ReadOnly,
+                async (folder, uid, location, ct) =>
+                {
+                    var mime = await folder.GetMessageAsync(uid, ct);
+                    if (markSeen)
+                        await MarkSeenAsync(folder, uid, location, ct);
+                    return mime;
+                },
                 cancellationToken
-            );
-            mailboxMessage.CachedHtmlBody = mimeMessage.HtmlBody;
-            mailboxMessage.CachedTextBody = mimeMessage.TextBody;
-            mailboxMessage.BodyCachedAtUtc = DateTime.UtcNow;
-            mailboxMessage.BodyExpiresAtUtc = DateTime.UtcNow.AddDays(
-                mailboxMessage.ReceivingAccount.ContentRetentionDays
-            );
-            mailboxMessage.BodyContentStatus = IncomingMailBodyContentStatus.Available;
-            await ReplaceAttachmentMetadataAsync(mailboxMessage, mimeMessage, cancellationToken);
-            await MarkSeenAsync(mailboxMessage, connection, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            mailboxMessage.BodyContentStatus = IncomingMailBodyContentStatus.Failed;
-            var bodyPart = mailboxMessage.MimeParts.FirstOrDefault(x =>
-                x.PartKind
-                    is IncomingMailMimePartKind.HtmlBody
-                        or IncomingMailMimePartKind.PlainTextBody
-            );
-            if (bodyPart is not null)
-                bodyPart.LastFetchError = exception.Message;
-            await db.SaveChangesAsync(cancellationToken);
-            throw;
-        }
+            ) ?? throw RemoteMessageUnavailable();
+
+        var cachedAt = DateTime.UtcNow;
+        mailboxMessage.CachedHtmlBody = mimeMessage.HtmlBody;
+        mailboxMessage.CachedTextBody = mimeMessage.TextBody;
+        mailboxMessage.BodyCachedAtUtc = cachedAt;
+        mailboxMessage.BodyExpiresAtUtc = cachedAt.AddDays(
+            mailboxMessage.ReceivingAccount.ContentRetentionDays
+        );
+        mailboxMessage.BodyContentStatus = IncomingMailBodyContentStatus.Available;
+        ReplaceAttachmentMetadata(mailboxMessage, mimeMessage);
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<MailboxAttachmentContent> GetAttachmentAsync(
@@ -91,29 +84,54 @@ public sealed class ImapMessageContentService(
         if (!TryParseAttachmentIndex(mimePart.MimePartPath, out var attachmentIndex))
             throw new KnownException("邮件附件索引无效");
 
-        using var connection = await OpenMessageAsync(mailboxMessage, false, cancellationToken);
-        var mimeMessage = await connection.Folder.GetMessageAsync(
-            connection.UniqueId,
-            cancellationToken
-        );
+        var mimeMessage =
+            await ReadMessageAsync<MimeMessage>(
+                mailboxMessage,
+                FolderAccess.ReadOnly,
+                async (folder, uid, _, ct) => await folder.GetMessageAsync(uid, ct),
+                cancellationToken
+            ) ?? throw RemoteMessageUnavailable();
         var attachment =
             mimeMessage.Attachments.ElementAtOrDefault(attachmentIndex)
             ?? throw new KnownException("远端邮件附件不存在");
+        return await DecodeAttachmentAsync(
+            attachment,
+            mimePart,
+            attachmentIndex,
+            cancellationToken
+        );
+    }
+
+    private static async Task<MailboxAttachmentContent> DecodeAttachmentAsync(
+        MimeEntity attachment,
+        IncomingMailMimePart mimePart,
+        int attachmentIndex,
+        CancellationToken cancellationToken
+    )
+    {
         var stream = new MemoryStream();
-        if (attachment is MessagePart messagePart && messagePart.Message is not null)
-            await messagePart.Message.WriteToAsync(stream, cancellationToken);
-        else if (attachment is MimePart binaryPart)
+        try
         {
-            if (binaryPart.Content is null)
-                throw new KnownException("邮件附件内容为空");
-            await binaryPart.Content.DecodeToAsync(stream, cancellationToken);
+            if (attachment is MessagePart messagePart && messagePart.Message is not null)
+                await messagePart.Message.WriteToAsync(stream, cancellationToken);
+            else if (attachment is MimePart binaryPart)
+            {
+                if (binaryPart.Content is null)
+                    throw new KnownException("邮件附件内容为空");
+                await binaryPart.Content.DecodeToAsync(stream, cancellationToken);
+            }
+            else
+                throw new KnownException("不支持的邮件附件类型");
+            stream.Position = 0;
+            var fileName = mimePart.FileName ?? $"attachment-{attachmentIndex + 1}";
+            var contentType = mimePart.MediaType ?? "application/octet-stream";
+            return new MailboxAttachmentContent(fileName, contentType, stream);
         }
-        else
-            throw new KnownException("不支持的邮件附件类型");
-        stream.Position = 0;
-        var fileName = mimePart.FileName ?? $"attachment-{attachmentIndex + 1}";
-        var contentType = mimePart.MediaType ?? "application/octet-stream";
-        return new MailboxAttachmentContent(fileName, contentType, stream);
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -130,17 +148,21 @@ public sealed class ImapMessageContentService(
             mailboxMessageId,
             cancellationToken
         );
-        if (!mailboxMessage.Locations.Any(x => x.IsPresentOnServer))
-            return null;
-
-        using var connection = await OpenMessageAsync(mailboxMessage, false, cancellationToken);
-        var summary = (
-            await connection.Folder.FetchAsync(
-                [connection.UniqueId],
-                MessageSummaryItems.Envelope | MessageSummaryItems.Headers,
-                cancellationToken
-            )
-        ).FirstOrDefault();
+        var summary = await ReadMessageAsync<IMessageSummary>(
+            mailboxMessage,
+            FolderAccess.ReadOnly,
+            async (folder, uid, _, ct) =>
+                (
+                    await folder.FetchAsync(
+                        [uid],
+                        MessageSummaryItems.UniqueId
+                            | MessageSummaryItems.Envelope
+                            | MessageSummaryItems.Headers,
+                        ct
+                    )
+                ).FirstOrDefault(x => x.UniqueId == uid),
+            cancellationToken
+        );
         if (summary is null)
             return null;
         var declaredSentAt = summary.Envelope?.Date;
@@ -151,6 +173,68 @@ public sealed class ImapMessageContentService(
                 .ToList() ?? [];
         return new MailboxMessageHeaderMetadata(declaredSentAt, receivedHeaders);
     }
+
+    private async Task<T?> ReadMessageAsync<T>(
+        IncomingMailMessage message,
+        FolderAccess access,
+        Func<IMailFolder, UniqueId, IncomingMailLocation?, CancellationToken, Task<T?>> read,
+        CancellationToken ct
+    )
+        where T : class
+    {
+        var messageId = (message.InternetMessageIdKey ?? message.InternetMessageId)?.Trim();
+        if (
+            string.IsNullOrWhiteSpace(messageId) && !message.Locations.Any(x => x.IsPresentOnServer)
+        )
+            return null;
+
+        using var client = await ConnectAsync(message.ReceivingAccountId, ct);
+        var known = await ImapMessageLookup.ReadKnownAsync(
+            client,
+            message.Locations,
+            access,
+            read,
+            ct
+        );
+        if (known is not null || string.IsNullOrWhiteSpace(messageId))
+            return known;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            var names = await db
+                .ImapMailboxes.Where(x =>
+                    x.ReceivingAccountId == message.ReceivingAccountId && x.IsSynchronizationEnabled
+                )
+                .OrderBy(x => x.Id)
+                .Select(x => x.RemoteFullName)
+                .AsNoTracking()
+                .ToListAsync(timeout.Token);
+            return await ImapMessageLookup.RecoverAsync(
+                client,
+                names,
+                messageId,
+                access,
+                read,
+                timeout.Token
+            );
+        }
+        catch (OperationCanceledException)
+            when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new KnownException(new LocalizedApiError(ApiErrorKey.RequestFailed))
+            {
+                Code = StatusCodes.Status504GatewayTimeout,
+            };
+        }
+    }
+
+    private static KnownException RemoteMessageUnavailable() =>
+        new(new LocalizedApiError(ApiErrorKey.RemoteMailMessageUnavailable))
+        {
+            Code = StatusCodes.Status404NotFound,
+        };
 
     private async Task<IncomingMailMessage> GetOwnedMessageAsync(
         long userId,
@@ -198,9 +282,39 @@ public sealed class ImapMessageContentService(
                 .Locations.Where(x => x.IsPresentOnServer)
                 .OrderByDescending(x => x.LastSynchronizedAtUtc)
                 .FirstOrDefault() ?? throw new KnownException("邮件已不在远端邮箱中");
+        var client = await ConnectAsync(mailboxMessage.ReceivingAccountId, cancellationToken);
+        try
+        {
+            var folder = await client.GetFolderAsync(
+                location.ImapMailbox.RemoteFullName,
+                cancellationToken
+            );
+            await folder.OpenAsync(
+                writeAccess ? FolderAccess.ReadWrite : FolderAccess.ReadOnly,
+                cancellationToken
+            );
+            return new OpenedImapMessage(
+                client,
+                folder,
+                new UniqueId((uint)location.Uid),
+                location
+            );
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<ImapClient> ConnectAsync(
+        long receivingAccountId,
+        CancellationToken cancellationToken
+    )
+    {
         var credential =
             await db.ReceivingAccountImapCredentials.FirstOrDefaultAsync(
-                x => x.ReceivingAccountId == mailboxMessage.ReceivingAccountId,
+                x => x.ReceivingAccountId == receivingAccountId,
                 cancellationToken
             ) ?? throw new KnownException("IMAP 凭据未配置");
         if (
@@ -224,20 +338,7 @@ public sealed class ImapMessageContentService(
             );
             await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
             await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
-            var folder = await client.GetFolderAsync(
-                location.ImapMailbox.RemoteFullName,
-                cancellationToken
-            );
-            await folder.OpenAsync(
-                writeAccess ? FolderAccess.ReadWrite : FolderAccess.ReadOnly,
-                cancellationToken
-            );
-            return new OpenedImapMessage(
-                client,
-                folder,
-                new UniqueId((uint)location.Uid),
-                location
-            );
+            return client;
         }
         catch
         {
@@ -246,10 +347,9 @@ public sealed class ImapMessageContentService(
         }
     }
 
-    private async Task ReplaceAttachmentMetadataAsync(
+    private void ReplaceAttachmentMetadata(
         IncomingMailMessage mailboxMessage,
-        MimeMessage mimeMessage,
-        CancellationToken cancellationToken
+        MimeMessage mimeMessage
     )
     {
         var existingParts = mailboxMessage.MimeParts.ToDictionary(x => x.MimePartPath);
@@ -281,24 +381,28 @@ public sealed class ImapMessageContentService(
         foreach (var existingPart in mailboxMessage.MimeParts)
             existingPart.IsDeleted = !retainedPaths.Contains(existingPart.MimePartPath);
         mailboxMessage.AttachmentCount = attachmentIndex;
-        await db.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task MarkSeenAsync(
-        IncomingMailMessage mailboxMessage,
-        OpenedImapMessage connection,
+        IMailFolder folder,
+        UniqueId uid,
+        IncomingMailLocation? location,
         CancellationToken cancellationToken
     )
     {
-        if (mailboxMessage.Direction != MailMessageDirection.Incoming)
+        if (folder.Access != FolderAccess.ReadWrite || folder.UidValidity != uid.Validity)
             return;
-        await connection.Folder.AddFlagsAsync(
-            connection.UniqueId,
-            MessageFlags.Seen,
-            true,
-            cancellationToken
-        );
-        connection.Location.Flags |= ImapMessageFlags.Seen;
+        try
+        {
+            await folder.AddFlagsAsync(uid, MessageFlags.Seen, true, cancellationToken);
+            if (location is not null)
+                location.Flags |= ImapMessageFlags.Seen;
+        }
+        catch (MessageNotFoundException)
+        {
+            // The message can be expunged after the full body was downloaded.
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
     private static bool TryParseAttachmentIndex(string mimePartPath, out int attachmentIndex)

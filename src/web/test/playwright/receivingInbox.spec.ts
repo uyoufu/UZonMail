@@ -110,6 +110,42 @@ test('Inbox narrow layout preserves message actions and defaults to local deleti
   await expect(dialog.getByRole('checkbox')).not.toBeChecked()
 })
 
+test('Inbox shows unavailable mail inline and can retry loading its body', async ({ authPage: page }) => {
+  const card = await openFixtureConversation(page)
+  const unavailable = 'This email could not be found on the server.'
+  const attachment = { id: 61, fileName: 'recovered.txt', contentType: 'text/plain', isOutgoingFileUsage: false }
+  let attempts = 0
+  await page.route(`**/mail-conversations/messages/${message.id}/content`, async route => {
+    attempts++
+    const data = { conversationMessageId: message.id, textBody: 'Recovered mail body', attachments: [attachment] }
+    await route.fulfill({ json: attempts === 1
+      ? { code: 404, ok: false, data: null, message: unavailable }
+      : { code: 200, ok: true, data, message: '' } })
+  })
+  await page.route(`**/mail-conversations/messages/${message.id}/attachments/${attachment.id}?*`, route =>
+    route.fulfill({ contentType: 'application/octet-stream', body: 'Recovered attachment' }))
+  await page.route(`**/mail-conversations/messages/${secondMessage.id}/content`, route =>
+    route.fulfill({ json: { code: 200, ok: true, data: { conversationMessageId: secondMessage.id, attachments: [] }, message: '' } }))
+
+  await card.getByRole('button', { name: message.subject, exact: true }).click()
+  await expect(card.getByRole('status')).toHaveText(unavailable)
+  await expect(page.getByText(unavailable, { exact: true })).toHaveCount(1)
+  await expect(card.locator('iframe')).toHaveCount(0)
+  await card.getByRole('button', { name: /重试|Retry/ }).click()
+  await expect(card.frameLocator('iframe').getByText('Recovered mail body')).toBeVisible()
+  await expect(card.getByRole('status')).toHaveCount(0)
+  expect(attempts).toBe(2)
+
+  const downloadEvent = page.waitForEvent('download')
+  await card.getByText(attachment.fileName, { exact: true }).click()
+  expect((await downloadEvent).suggestedFilename()).toBe(attachment.fileName)
+
+  const emptyCard = page.locator('.timeline-message').filter({ hasText: secondMessage.subject })
+  await emptyCard.getByRole('button', { name: secondMessage.subject, exact: true }).click()
+  await expect(emptyCard.frameLocator('iframe').locator('body')).toHaveText(/暂无正文|无正文|No body|No message body/i)
+  await expect(emptyCard.getByRole('status')).toHaveCount(0)
+})
+
 test('Inbox message actions can navigate to a selected thread reply', async ({ authPage: page }) => {
   const card = await openFixtureConversation(page, false, true)
   const moreActions = card.getByRole('button', { name: /更多操作|More actions/ })
