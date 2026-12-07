@@ -66,7 +66,12 @@ export interface IMailMessageMetadata {
 export interface ISendMailRequest { replyToMessageId?: number, replyMode: MailReplyMode, subject: string, htmlBody: string, attachmentFileUsageIds: number[] }
 
 export function getReceivingAccounts () { return httpClient.get<IReceivingAccount[]>('/receiving-management/accounts') }
-export function synchronizeReceivingAccount (receivingAccountId: number) { return httpClient.post(`/receiving-management/accounts/${receivingAccountId}/sync`) }
+/** Synchronizes new messages, or checks the account's available IMAP history for missing mail. */
+export function synchronizeReceivingAccount(receivingAccountId: number, historySignal?: AbortSignal) {
+  return httpClient.post(`/receiving-management/accounts/${receivingAccountId}/sync`, historySignal
+    ? { params: { includeHistory: true }, signal: historySignal, stopNotifyError: true }
+    : undefined)
+}
 export function getMailConversations (params: { conversationId?: number, emailAccountId?: number, tagId?: number, unreadOnly?: boolean, filter?: string, categoryId?: number, beforeAtUtc?: string, beforeId?: number, beforePinned?: boolean, beforePriority?: number, limit?: number }) { return httpClient.get<IMailConversation[]>('/mail-conversations', { params }) }
 /** Gets a chronological page of conversation messages, optionally before an exclusive cursor. */
 export function getMailMessages (conversationId: number, params: IMailMessagePageQuery = {}) { return httpClient.get<IMailMessage[]>(`/mail-conversations/${conversationId}/messages`, { params }) }

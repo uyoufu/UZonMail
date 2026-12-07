@@ -20,15 +20,27 @@ export function useConversationMessageHistory() {
 
   /** Replaces the active history with the latest page for a newly selected conversation. */
   async function loadLatestMessages(conversationId: number, targetId?: number): Promise<boolean> {
+    return loadMessageWindow(conversationId, targetId, false)
+  }
+
+  /** Reloads a contiguous window while keeping the current messages visible during the request. */
+  async function reloadMessageWindow(conversationId: number, targetId?: number): Promise<boolean> {
+    if (!isActiveRequest(conversationId, historyGeneration)) return false
+    return loadMessageWindow(conversationId, targetId, true)
+  }
+
+  async function loadMessageWindow(conversationId: number, targetId: number | undefined, keepVisible: boolean) {
     const requestGeneration = ++historyGeneration
     activeConversationId = conversationId
-    messages.value = emptyMessageHistory
-    olderCursor = undefined
-    newerCursor = undefined
-    hasOlderMessages.value = false
+    if (!keepVisible) {
+      messages.value = emptyMessageHistory
+      olderCursor = undefined
+      newerCursor = undefined
+      hasOlderMessages.value = false
+      hasNewerMessages.value = false
+    }
     isLoadingOlderMessages.value = false
     isLoadingInitialMessages.value = true
-    hasNewerMessages.value = false
     isLoadingNewerMessages.value = false
 
     try {
@@ -37,8 +49,8 @@ export function useConversationMessageHistory() {
         if (!isActiveRequest(conversationId, requestGeneration)) return false
         if (context) {
           messages.value = freezeMessageHistory(context.messages)
-          olderCursor = messages.value[0]
-          newerCursor = messages.value.at(-1)
+          olderCursor = context.messages[0]
+          newerCursor = context.messages.at(-1)
           hasOlderMessages.value = context.hasOlder
           hasNewerMessages.value = context.hasNewer
           return true
@@ -48,8 +60,10 @@ export function useConversationMessageHistory() {
       if (!isActiveRequest(conversationId, requestGeneration)) return false
 
       messages.value = freezeMessageHistory(page)
-      olderCursor = messages.value[0]
+      olderCursor = page[0]
+      newerCursor = page.at(-1)
       hasOlderMessages.value = page.length === ConversationMessagePageSize
+      hasNewerMessages.value = false
       return !targetId
     } finally {
       if (isActiveRequest(conversationId, requestGeneration)) isLoadingInitialMessages.value = false
@@ -86,7 +100,8 @@ export function useConversationMessageHistory() {
 
   async function loadNewerMessages(conversationId: number): Promise<void> {
     const newest = newerCursor
-    if (!hasNewerMessages.value || !newest || isLoadingNewerMessages.value || activeConversationId !== conversationId) return
+    if (!hasNewerMessages.value || !newest || isLoadingInitialMessages.value
+      || isLoadingNewerMessages.value || activeConversationId !== conversationId) return
     const generation = historyGeneration
     isLoadingNewerMessages.value = true
     try {
@@ -114,9 +129,16 @@ export function useConversationMessageHistory() {
     const latestMessages = (await getMailMessages(conversationId, { limit: ConversationMessagePageSize })).data
     if (!isActiveRequest(conversationId, requestGeneration)) return
 
+    if (hasNewerMessages.value || (newerCursor && latestMessages.length === ConversationMessagePageSize
+      && !latestMessages.some(message => message.id === newerCursor?.id))) {
+      hasNewerMessages.value = true
+      await loadNewerMessages(conversationId)
+      return
+    }
     messages.value = freezeMessageHistory([...messages.value, ...latestMessages])
+    newerCursor = latestMessages.at(-1) ?? newerCursor
     if (messages.value.length === latestMessages.length) {
-      olderCursor = messages.value[0]
+      olderCursor = latestMessages[0]
       hasOlderMessages.value = latestMessages.length === ConversationMessagePageSize
     }
   }
@@ -154,6 +176,7 @@ export function useConversationMessageHistory() {
     isLoadingOlderMessages,
     hasOlderMessages,
     loadLatestMessages,
+    reloadMessageWindow,
     loadNewerMessages,
     hasNewerMessages,
     isLoadingNewerMessages,

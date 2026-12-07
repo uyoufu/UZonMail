@@ -10,7 +10,8 @@
           @compose="onCompose" @more-addresses="loadAddresses(true)" @more-conversations="loadConversations(true)" @tags-saved="onTagsSaved" />
       </template>
       <template #after>
-        <ConversationTimeline :key="timelineKey" v-model:expanded-ids="expandedIds" :focus-message-id="focusMessageId"
+        <ConversationTimeline ref="timeline" :key="timelineKey" v-model:expanded-ids="expandedIds" :focus-message-id="focusMessageId"
+          :scroll-request="scrollRequest" :can-check-server-history="canCheckServerHistory" :is-checking-server-history="isCheckingServerHistory"
           :has-newer-messages="hasNewerMessages" :is-loading-newer-messages="isLoadingNewerMessages"
           @anchor-changed="anchorId = $event" @request-newer-messages="onLoadNewerMessages" :conversation="selectedConversation" :messages="messages" :is-loading-messages="isLoadingMessages"
           :is-loading-older-messages="isLoadingOlderMessages" :has-older-messages="hasOlderMessages" :is-compact="isCompact" @back="mobileView = 'list'"
@@ -33,6 +34,7 @@ import { notifyError, notifySuccess, notifyWarning } from 'src/utils/dialog'
 import { useI18n } from 'vue-i18n'
 import { restoreReceivingAccountSelection } from './receivingAccountPreference'
 import { useConversationMessageHistory } from './compositions/useConversationMessageHistory'
+import { useReceivingHistoryRepair } from './compositions/useReceivingHistoryRepair'
 
 import { positiveId, readReceivingView, saveReceivingView } from './receivingViewState'
 import type { LocationQuery } from 'vue-router'
@@ -48,6 +50,8 @@ const timelineKey = ref(0)
 const expandedIds = ref<number[]>([])
 const anchorId = ref<number>()
 const focusMessageId = ref<number>()
+const timeline = ref<InstanceType<typeof ConversationTimeline>>()
+const scrollRequest = shallowRef<{ messageId?: number }>()
 const isReady = ref(false)
 let routeSequence = 0
 const inboxPanel = ref<HTMLElement>()
@@ -99,12 +103,18 @@ const {
   isLoadingOlderMessages,
   hasOlderMessages,
   loadLatestMessages,
+  reloadMessageWindow,
   loadNewerMessages, hasNewerMessages, isLoadingNewerMessages,
   loadOlderMessages,
   mergeMessage,
   refreshLatestMessages,
   clearMessageHistory
 } = useConversationMessageHistory()
+const { isChecking, canCheck, checkHistory } = useReceivingHistoryRepair()
+const timelineAccount = computed(() => accounts.value.find(account =>
+  account.emailAccountId === selectedConversation.value?.emailAccountId && account.isSupported))
+const canCheckServerHistory = computed(() => !!timelineAccount.value && canCheck(timelineAccount.value.receivingAccountId))
+const isCheckingServerHistory = computed(() => !!timelineAccount.value && isChecking(timelineAccount.value.receivingAccountId))
 
 async function loadConversations(append = false) {
   const sequence = ++listSequence
@@ -178,7 +188,7 @@ async function onSync() {
   try {
     const syncResults = await Promise.allSettled(receivingAccounts.map(account => synchronizeReceivingAccount(account.receivingAccountId)))
     const hasFailure = syncResults.some(result => result.status === 'rejected')
-    await loadConversations()
+    await refreshAfterSync(receivingAccounts.map(account => account.emailAccountId))
     if (hasFailure) notifyError(t('pages.receivingManagement.syncFailed'))
     else notifySuccess(t('pages.receivingManagement.syncComplete'))
   } finally {
@@ -192,10 +202,41 @@ async function onMessageSent() {
   await loadConversations()
 }
 
-/** Loads another history page when the virtual timeline reaches its top threshold. */
+/** Reads local history first, then checks the account for missing server mail. */
 async function onLoadOlderMessages(): Promise<void> {
-  if (!selectedConversation.value) return
-  await loadOlderMessages(selectedConversation.value.id)
+  const conversation = selectedConversation.value
+  if (!conversation || isLoadingMessages.value || isLoadingOlderMessages.value) return
+  try {
+    if (hasOlderMessages.value) {
+      await loadOlderMessages(conversation.id)
+      return
+    }
+    const account = timelineAccount.value
+    if (account && await checkHistory(account.receivingAccountId)) {
+      await refreshAfterSync([account.emailAccountId], true)
+    }
+  } catch {
+    // The HTTP client already reports failed timeline queries. The next gesture can retry them.
+  }
+}
+
+async function refreshAfterSync(accountIds: number[], preserveAnchor = false): Promise<void> {
+  const conversation = selectedConversation.value
+  await Promise.all([
+    loadConversations(),
+    conversation && accountIds.includes(conversation.emailAccountId)
+      ? refreshTimeline(conversation.id, preserveAnchor)
+      : undefined
+  ])
+}
+
+async function refreshTimeline(conversationId: number, preserveAnchor: boolean): Promise<void> {
+  const timelineVersion = timelineKey.value
+  const messageId = preserveAnchor || !timeline.value?.isAtNewest() ? anchorId.value ?? messages.value[0]?.id : undefined
+  const found = await reloadMessageWindow(conversationId, messageId)
+  if (timelineVersion === timelineKey.value && selectedConversation.value?.id === conversationId) {
+    scrollRequest.value = { messageId: found ? messageId : undefined }
+  }
 }
 
 async function onLoadNewerMessages() {

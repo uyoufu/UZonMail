@@ -3,7 +3,8 @@
     <ConversationHeader :conversation="conversation" :is-compact="isCompact" :address-route="headerAddressRoute"
       @back="emit('back')" @tags-saved="emit('tags-saved')" />
 
-    <section class="col height-0 bg-grey-2 relative-position">
+    <section ref="messagePanel" class="col height-0 bg-grey-2 relative-position"
+      @wheel.passive="onHistoryWheel" @touchstart.passive="onHistoryTouchStart" @touchmove.passive="onHistoryTouchMove">
       <q-virtual-scroll v-if="messages.length" ref="virtualScroll" :items="messages" class="full-height hover-scroll"
         :virtual-scroll-item-size="128" @virtual-scroll="onVirtualScroll">
         <template #before>
@@ -28,6 +29,11 @@
       <div v-else-if="!isLoadingMessages" class="full-height column items-center justify-center q-pa-xl text-grey-7">
         <q-icon name="mail_outline" size="40px" class="q-mb-sm" />
         <span>{{ t('pages.receivingManagement.empty') }}</span>
+      </div>
+      <div v-if="isCheckingServerHistory"
+        class="absolute-top row items-center justify-center q-gutter-x-sm q-pa-sm bg-grey-2" role="status">
+        <q-spinner color="primary" size="20px" />
+        <span>{{ t('pages.receivingManagement.checkingServerHistory') }}</span>
       </div>
       <q-inner-loading :showing="isLoadingMessages" color="primary" />
     </section>
@@ -59,9 +65,12 @@ const props = defineProps<{
   isLoadingMessages: boolean
   isLoadingOlderMessages: boolean
   hasOlderMessages: boolean
+  canCheckServerHistory: boolean
+  isCheckingServerHistory: boolean
   hasNewerMessages?: boolean
   isLoadingNewerMessages?: boolean
   focusMessageId?: number
+  scrollRequest?: { messageId?: number }
   isCompact: boolean
 }>()
 const emit = defineEmits<{
@@ -80,9 +89,11 @@ const expandedMessageIds = computed(() => new Set(expandedIds.value))
 const replyComposer = ref<InstanceType<typeof ReplyComposer>>()
 const quoteMenu = ref<InstanceType<typeof MailBodyQuoteMenu>>()
 const virtualScroll = ref<QVirtualScroll>()
+const messagePanel = ref<HTMLElement>()
 const olderHistoryAnchorMessageId = ref<number>()
 const pendingVisibleMessageId = ref<number>()
 const shouldScrollToNewestMessage = ref(false)
+let touchStartY: number | undefined
 
 const headerAddressRoute = computed(() => {
   const latestMessage = props.messages.at(-1)
@@ -113,15 +124,46 @@ function onStartReply(message: IMailMessage): void {
   void replyComposer.value?.startReply(message)
 }
 
-/** Requests an older page only after the user scrolls toward the history boundary. */
-function onVirtualScroll(details: { index: number, direction: 'increase' | 'decrease' }): void {
+function onVirtualScroll(details: { index: number }): void {
   quoteMenu.value?.hide()
   const visible = props.messages[details.index]
   if (visible) emit('anchor-changed', visible.id)
-  if (details.direction !== 'decrease' || details.index > 2 || !props.hasOlderMessages || props.isLoadingOlderMessages) return
+}
 
-  olderHistoryAnchorMessageId.value = props.messages[details.index]?.id
+function requestHistoryAtTop(): void {
+  if (props.isLoadingMessages || props.isLoadingOlderMessages || props.isCheckingServerHistory) return
+  if (!props.hasOlderMessages && !props.canCheckServerHistory) return
+  const scrollElement = getScrollElement()
+  if ((scrollElement?.scrollTop ?? 0) > 24) return
+  if (props.hasOlderMessages) olderHistoryAnchorMessageId.value = props.messages[0]?.id
   emit('request-older-messages')
+}
+
+function getScrollElement(): HTMLElement | null | undefined {
+  return messagePanel.value?.querySelector<HTMLElement>('.q-virtual-scroll')
+}
+
+/** Checks if the reader is following the newest end of a contiguous timeline. */
+function isAtNewest(): boolean {
+  const element = getScrollElement()
+  return !props.hasNewerMessages && (!element || element.scrollHeight - element.scrollTop - element.clientHeight <= 24)
+}
+
+defineExpose({ isAtNewest })
+
+function onHistoryWheel(event: WheelEvent): void {
+  if (event.deltaY < 0 && !event.ctrlKey) requestHistoryAtTop()
+}
+
+function onHistoryTouchStart(event: TouchEvent): void {
+  touchStartY = event.touches.length === 1 ? event.touches[0]?.clientY : undefined
+}
+
+function onHistoryTouchMove(event: TouchEvent): void {
+  const touchY = event.touches[0]?.clientY
+  if (event.touches.length !== 1 || touchStartY === undefined || touchY === undefined || touchY - touchStartY < 24) return
+  requestHistoryAtTop()
+  touchStartY = touchY
 }
 
 async function onViewQuotedMessage(message: IMailMessage): Promise<void> {
@@ -147,7 +189,11 @@ watch(() => props.conversation?.id, () => {
   shouldScrollToNewestMessage.value = true
 }, { immediate: true })
 
-watch(() => [props.focusMessageId, props.messages] as const, async ([focusMessageId]) => {
+watch(() => [props.focusMessageId, props.messages, props.scrollRequest] as const,
+  async ([initialFocus, , request], previous) => {
+  const didRequestScroll = request !== previous[2]
+  if (didRequestScroll) shouldScrollToNewestMessage.value = true
+  const focusMessageId = didRequestScroll ? request?.messageId : initialFocus
   if (focusMessageId && shouldScrollToNewestMessage.value) {
     const index = props.messages.findIndex(message => message.id === focusMessageId)
     if (index >= 0) {

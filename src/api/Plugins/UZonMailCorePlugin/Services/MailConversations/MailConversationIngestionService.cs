@@ -111,8 +111,11 @@ public sealed class MailConversationIngestionService(SqlContext db)
         };
         db.MailConversationMessages.Add(timelineMessage);
 
-        conversation.LastMessageAtUtc = timelineMessage.OccurredAtUtc;
-        conversation.LastMessagePreview = mailboxMessage.Subject;
+        if (timelineMessage.OccurredAtUtc >= conversation.LastMessageAtUtc)
+        {
+            conversation.LastMessageAtUtc = timelineMessage.OccurredAtUtc;
+            conversation.LastMessagePreview = mailboxMessage.Subject;
+        }
         if (mailboxMessage.Direction == MailMessageDirection.Incoming && !timelineMessage.IsRead)
             conversation.UnreadCount++;
 

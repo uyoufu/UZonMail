@@ -1,19 +1,12 @@
 using System.Collections.Concurrent;
 using MailKit;
 using MailKit.Net.Imap;
-using MailKit.Search;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using UzonMail.CorePlugin.Services.Credentials;
-using UzonMail.CorePlugin.Services.MailConversations;
-using UzonMail.CorePlugin.SignalRHubs;
-using UzonMail.CorePlugin.SignalRHubs.Extensions;
-using UzonMail.CorePlugin.SignalRHubs.Notify;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailReceiving;
 using UzonMail.DB.SQL.Core.Emails;
-using UzonMail.DB.SQL.Core.MailConversations;
 using UzonMail.Utils.Web.Exceptions;
 using UzonMail.Utils.Web.Service;
 
@@ -25,20 +18,40 @@ namespace UzonMail.CorePlugin.Services.EmailReceiving;
 public sealed class ImapReceivingSynchronizationService(
     SqlContext db,
     ICredentialProtector credentialProtector,
-    ImapMailboxMessageWriter mailboxMessages,
-    IHubContext<UzonMailHub, IUzonMailClient> hub,
+    ImapFolderSynchronization folders,
     ILogger<ImapReceivingSynchronizationService> logger
 ) : IReceivingSynchronizationService, IScopedService<IReceivingSynchronizationService>
 {
-    private const int InitialLookbackDays = 90;
-    private const int PreviewBackfillBatchSize = 100;
+    private static readonly TimeSpan HistoryTimeout = TimeSpan.FromMinutes(5);
     private static readonly ConcurrentDictionary<long, SemaphoreSlim> AccountLocks = [];
 
     public async Task<ReceivingSynchronizationResult> SynchronizeAsync(
         long userId,
         long receivingAccountId,
         ImapSyncTrigger trigger,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        bool includeHistory = false
+    )
+    {
+        using var timeout = includeHistory
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : null;
+        timeout?.CancelAfter(HistoryTimeout);
+        try
+        {
+            return await SynchronizeLockedAsync(
+                userId, receivingAccountId, trigger, includeHistory, timeout?.Token ?? cancellationToken
+            );
+        }
+        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            throw new KnownException("IMAP 历史邮件补拉超时");
+        }
+    }
+
+    private async Task<ReceivingSynchronizationResult> SynchronizeLockedAsync(
+        long userId, long receivingAccountId, ImapSyncTrigger trigger,
+        bool includeHistory, CancellationToken cancellationToken
     )
     {
         var accountLock = AccountLocks.GetOrAdd(
@@ -52,6 +65,7 @@ public sealed class ImapReceivingSynchronizationService(
                 userId,
                 receivingAccountId,
                 trigger,
+                includeHistory,
                 cancellationToken
             );
         }
@@ -65,6 +79,7 @@ public sealed class ImapReceivingSynchronizationService(
         long userId,
         long receivingAccountId,
         ImapSyncTrigger trigger,
+        bool includeHistory,
         CancellationToken cancellationToken
     )
     {
@@ -118,15 +133,16 @@ public sealed class ImapReceivingSynchronizationService(
             await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
             await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
 
-            var folders = GetSynchronizationFolders(client);
-            syncRun.MailboxesAttempted = folders.Count;
-            foreach (var folderDefinition in folders)
+            var remoteFolders = GetSynchronizationFolders(client);
+            syncRun.MailboxesAttempted = remoteFolders.Count;
+            foreach (var folderDefinition in remoteFolders)
             {
-                await SynchronizeFolderAsync(
+                await folders.SynchronizeAsync(
                     receivingAccount,
                     syncRun,
                     folderDefinition.Folder,
                     folderDefinition.SpecialUse,
+                    includeHistory,
                     cancellationToken
                 );
             }
@@ -191,309 +207,11 @@ public sealed class ImapReceivingSynchronizationService(
             if (sentFolder is not null && sentFolder.FullName != client.Inbox.FullName)
                 folders.Add(new FolderDefinition(sentFolder, ImapMailboxSpecialUse.Sent));
         }
-        catch (FolderNotFoundException)
+        catch (Exception exception) when (exception is FolderNotFoundException or NotSupportedException)
         {
             // 部分服务商没有声明 Sent 特殊用途，Inbox 仍可正常工作。
         }
         return folders;
-    }
-
-    private async Task SynchronizeFolderAsync(
-        ReceivingAccount receivingAccount,
-        ImapSyncRun syncRun,
-        IMailFolder remoteFolder,
-        ImapMailboxSpecialUse specialUse,
-        CancellationToken cancellationToken
-    )
-    {
-        await remoteFolder.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
-        var localMailbox = await GetOrCreateMailboxAsync(
-            receivingAccount.Id,
-            remoteFolder,
-            specialUse,
-            cancellationToken
-        );
-        var mailboxRun = new ImapMailboxSyncRun
-        {
-            ReceivingAccountId = receivingAccount.Id,
-            ImapSyncRunId = syncRun.Id,
-            ImapMailboxId = localMailbox.Id,
-            Status = ImapSyncStatus.Running,
-        };
-        db.ImapMailboxSyncRuns.Add(mailboxRun);
-
-        var checkpoint = await db.ImapMailboxSyncCheckpoints.FirstOrDefaultAsync(
-            x => x.ImapMailboxId == localMailbox.Id,
-            cancellationToken
-        );
-        var uidValidity = Convert.ToInt64(remoteFolder.UidValidity);
-        if (checkpoint is null)
-        {
-            checkpoint = new ImapMailboxSyncCheckpoint
-            {
-                ImapMailboxId = localMailbox.Id,
-                UidValidity = uidValidity,
-            };
-            db.ImapMailboxSyncCheckpoints.Add(checkpoint);
-        }
-        else if (checkpoint.UidValidity != uidValidity)
-        {
-            await db
-                .IncomingMailLocations.Where(x => x.ImapMailboxId == localMailbox.Id)
-                .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(x => x.IsPresentOnServer, false),
-                    cancellationToken
-                );
-            checkpoint.UidValidity = uidValidity;
-            checkpoint.LastCommittedUid = null;
-            checkpoint.LastCommittedModSequence = null;
-            checkpoint.SynchronizationGeneration++;
-            localMailbox.LastSuccessfulSyncAtUtc = null;
-            await db.SaveChangesAsync(cancellationToken);
-        }
-
-        mailboxRun.StartUid = checkpoint.LastCommittedUid is null
-            ? null
-            : checkpoint.LastCommittedUid + 1;
-        var searchQuery = CreateSearchQuery(checkpoint.LastCommittedUid);
-        var uniqueIds = await remoteFolder.SearchAsync(searchQuery, cancellationToken);
-        mailboxRun.MessagesDiscovered = uniqueIds.Count;
-        syncRun.MessagesDiscovered += uniqueIds.Count;
-
-        var notify =
-            localMailbox.LastSuccessfulSyncAtUtc is not null
-            && specialUse == ImapMailboxSpecialUse.Inbox;
-        foreach (
-            var batch in ImapSummaryBatches.Split(
-                uniqueIds.Where(x => x.Id > (checkpoint.LastCommittedUid ?? 0))
-            )
-        )
-            await SynchronizeBatchAsync(
-                receivingAccount,
-                localMailbox,
-                remoteFolder,
-                specialUse,
-                checkpoint,
-                mailboxRun,
-                syncRun,
-                batch,
-                notify,
-                cancellationToken
-            );
-
-        await BackfillPreviewTextAsync(localMailbox, remoteFolder, cancellationToken);
-
-        localMailbox.UidValidity = uidValidity;
-        localMailbox.RemoteMessageCount = remoteFolder.Count;
-        localMailbox.RemoteUnreadCount = remoteFolder.Unread;
-        localMailbox.LastSuccessfulSyncAtUtc = DateTime.UtcNow;
-        localMailbox.LastSyncStatus = ImapSyncStatus.Succeeded;
-        localMailbox.LastSyncError = null;
-        mailboxRun.Status = ImapSyncStatus.Succeeded;
-        await db.SaveChangesAsync(cancellationToken);
-        await remoteFolder.CloseAsync(false, cancellationToken);
-    }
-
-    private async Task SynchronizeBatchAsync(
-        ReceivingAccount account,
-        ImapMailbox mailbox,
-        IMailFolder folder,
-        ImapMailboxSpecialUse specialUse,
-        ImapMailboxSyncCheckpoint checkpoint,
-        ImapMailboxSyncRun mailboxRun,
-        ImapSyncRun syncRun,
-        UniqueId[] batch,
-        bool notify,
-        CancellationToken ct
-    )
-    {
-        var summaries = await ImapSummaryBatches.FetchAsync(
-            folder,
-            batch,
-            MessageSummaryItems.UniqueId
-                | MessageSummaryItems.Envelope
-                | MessageSummaryItems.Flags
-                | MessageSummaryItems.InternalDate
-                | MessageSummaryItems.Size
-                | MessageSummaryItems.References,
-            ct
-        );
-        var requestedUids = batch.Select(x => x.Id).ToHashSet();
-        var arrivals = new List<InboxArrival>();
-        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
-        {
-            foreach (
-                var summary in summaries
-                    .Where(x => requestedUids.Contains(x.UniqueId.Id))
-                    .DistinctBy(x => x.UniqueId.Id)
-                    .OrderBy(x => x.UniqueId.Id)
-            )
-            {
-                var (created, arrival) = await mailboxMessages.UpsertMessageAsync(
-                    account,
-                    mailbox,
-                    specialUse,
-                    checkpoint.UidValidity,
-                    summary,
-                    ct
-                );
-                if (created)
-                {
-                    mailboxRun.LocationsCreated++;
-                    syncRun.MessagesCreated++;
-                }
-                else
-                {
-                    mailboxRun.LocationsUpdated++;
-                    syncRun.MessagesUpdated++;
-                }
-                if (notify && arrival is not null)
-                    arrivals.Add(arrival);
-            }
-            checkpoint.LastCommittedUid = batch[^1].Id;
-            checkpoint.LastCommittedAtUtc = DateTime.UtcNow;
-            mailboxRun.EndUid = checkpoint.LastCommittedUid;
-            mailboxRun.CheckpointAdvanced = true;
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-        }
-        await NotifyArrivalsAsync(account.EmailAccount.UserId, arrivals);
-    }
-
-    private async Task NotifyArrivalsAsync(long userId, List<InboxArrival> arrivals)
-    {
-        foreach (var group in arrivals.GroupBy(x => x.ConversationId))
-        {
-            var latest = group
-                .OrderByDescending(x => x.OccurredAtUtc)
-                .ThenByDescending(x => x.MessageId)
-                .First();
-            try
-            {
-                await hub.GetUserClient(userId)
-                    .InboxMailReceived(
-                        new(
-                            latest.ConversationId,
-                            latest.MessageId,
-                            latest.Title,
-                            latest.Subject,
-                            group.Count()
-                        )
-                    );
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(
-                    ex,
-                    "Could not deliver inbox arrival for conversation {ConversationId}",
-                    latest.ConversationId
-                );
-            }
-        }
-    }
-
-    private async Task<ImapMailbox> GetOrCreateMailboxAsync(
-        long receivingAccountId,
-        IMailFolder remoteFolder,
-        ImapMailboxSpecialUse specialUse,
-        CancellationToken cancellationToken
-    )
-    {
-        var mailbox = await db.ImapMailboxes.FirstOrDefaultAsync(
-            x =>
-                x.ReceivingAccountId == receivingAccountId
-                && x.RemoteFullName == remoteFolder.FullName,
-            cancellationToken
-        );
-        if (mailbox is null)
-        {
-            mailbox = new ImapMailbox
-            {
-                ReceivingAccountId = receivingAccountId,
-                RemoteFullName = remoteFolder.FullName,
-                DisplayName = remoteFolder.Name,
-                HierarchyDelimiter =
-                    remoteFolder.DirectorySeparator == '\0'
-                        ? null
-                        : remoteFolder.DirectorySeparator.ToString(),
-                SpecialUse = specialUse,
-                IsSubscribed = remoteFolder.IsSubscribed,
-                IsSynchronizationEnabled = true,
-            };
-            db.ImapMailboxes.Add(mailbox);
-        }
-        else
-        {
-            mailbox.DisplayName = remoteFolder.Name;
-            mailbox.SpecialUse = specialUse;
-            mailbox.IsSubscribed = remoteFolder.IsSubscribed;
-            mailbox.IsSynchronizationEnabled = true;
-        }
-        mailbox.LastSyncStatus = ImapSyncStatus.Running;
-        await db.SaveChangesAsync(cancellationToken);
-        return mailbox;
-    }
-
-    private async Task BackfillPreviewTextAsync(
-        ImapMailbox localMailbox,
-        IMailFolder remoteFolder,
-        CancellationToken cancellationToken
-    )
-    {
-        var locations = await db
-            .IncomingMailLocations.Include(x => x.IncomingMailMessage)
-            .Where(x =>
-                x.ImapMailboxId == localMailbox.Id
-                && x.IsPresentOnServer
-                && x.IncomingMailMessage.PreviewText == null
-                && x.Uid > 0
-                && x.Uid <= uint.MaxValue
-            )
-            .OrderByDescending(x => x.IncomingMailMessage.ReceivedAtUtc)
-            .ThenByDescending(x => x.Id)
-            .Take(PreviewBackfillBatchSize)
-            .ToListAsync(cancellationToken);
-        if (locations.Count == 0)
-            return;
-
-        var uniqueIds = locations.Select(x => new UniqueId((uint)x.Uid)).Distinct().ToList();
-        var summaries = new List<IMessageSummary>();
-        foreach (var batch in ImapSummaryBatches.Split(uniqueIds))
-            summaries.AddRange(
-                await ImapSummaryBatches.FetchAsync(
-                    remoteFolder,
-                    batch,
-                    MessageSummaryItems.UniqueId | MessageSummaryItems.PreviewText,
-                    cancellationToken
-                )
-            );
-        var previewsByUid = summaries.ToDictionary(
-            x => Convert.ToInt64(x.UniqueId.Id),
-            x => MailMessagePreviewFormatter.Normalize(x.PreviewText)
-        );
-
-        foreach (var location in locations)
-        {
-            previewsByUid.TryGetValue(location.Uid, out var previewText);
-            location.IncomingMailMessage.PreviewText =
-                previewText
-                ?? MailMessagePreviewFormatter.Normalize(location.IncomingMailMessage.Subject)
-                ?? string.Empty;
-        }
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
-    private static SearchQuery CreateSearchQuery(long? lastCommittedUid)
-    {
-        if (lastCommittedUid is null)
-            return SearchQuery.DeliveredAfter(DateTime.UtcNow.AddDays(-InitialLookbackDays));
-        if (lastCommittedUid >= uint.MaxValue)
-            return SearchQuery.All.And(SearchQuery.Not(SearchQuery.All));
-        var range = new UniqueIdRange(
-            new UniqueId((uint)lastCommittedUid.Value + 1),
-            UniqueId.MaxValue
-        );
-        return SearchQuery.Uids(range);
     }
 
     private sealed record FolderDefinition(IMailFolder Folder, ImapMailboxSpecialUse SpecialUse);

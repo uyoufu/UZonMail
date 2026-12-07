@@ -29,14 +29,16 @@ public sealed class ReceivingManagementController(
     [HttpPost("accounts/{receivingAccountId:long}/sync")]
     public async Task<ResponseResult<ReceivingSynchronizationResult>> Synchronize(
         long receivingAccountId,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeHistory = false
     ) =>
         (
             await synchronizationService.SynchronizeAsync(
                 tokenService.GetUserSqlId(),
                 receivingAccountId,
                 ImapSyncTrigger.Manual,
-                cancellationToken
+                cancellationToken,
+                includeHistory
             )
         ).ToSuccessResponse();
 }
