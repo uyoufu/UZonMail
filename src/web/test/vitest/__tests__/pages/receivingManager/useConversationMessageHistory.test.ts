@@ -1,14 +1,15 @@
 import { ref, shallowRef } from 'vue'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as MailConversationModule from 'src/api/mailConversation'
-import { MailMessageDirection, getMailMessages, type IMailMessage } from 'src/api/mailConversation'
+import { MailMessageDirection, getMailMessageContext, getMailMessages, type IMailMessage } from 'src/api/mailConversation'
 import { ConversationMessagePageSize, useConversationMessageHistory } from 'src/pages/receivingManager/compositions/useConversationMessageHistory'
 
 vi.mock('src/api/mailConversation', async (importOriginal) => {
   const mailConversation = await importOriginal<typeof MailConversationModule>()
   return {
     ...mailConversation,
-    getMailMessages: vi.fn()
+    getMailMessages: vi.fn(),
+    getMailMessageContext: vi.fn()
   }
 })
 
@@ -77,5 +78,28 @@ describe('useConversationMessageHistory', () => {
     expect(history.messages.value.map(message => message.id)).toEqual(Array.from({ length: 11 }, (_, index) => index + 19))
     expect(history.hasOlderMessages.value).toBe(false)
     expect(getMailMessagesMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the current messages visible until a refresh completes and ignores it after switching conversations', async () => {
+    const oldMessage = createMessage(10)
+    const nextConversationMessage = createMessage(20)
+    getMailMessagesMock
+      .mockResolvedValueOnce({ data: [oldMessage] } as never)
+      .mockResolvedValueOnce({ data: [nextConversationMessage] } as never)
+    const context = { messages: [createMessage(9), oldMessage], hasOlder: false, hasNewer: false }
+    let resolveRefresh: (() => void) | undefined
+    vi.mocked(getMailMessageContext).mockImplementationOnce(() => new Promise(resolve => {
+      resolveRefresh = () => resolve({ data: context } as never)
+    }))
+    const history = useConversationMessageHistory()
+
+    await history.loadLatestMessages(1)
+    const refresh = history.reloadMessageWindow(1, oldMessage.id)
+    expect(history.messages.value).toEqual([oldMessage])
+    await history.loadLatestMessages(2)
+    resolveRefresh?.()
+
+    expect(await refresh).toBe(false)
+    expect(history.messages.value).toEqual([nextConversationMessage])
   })
 })

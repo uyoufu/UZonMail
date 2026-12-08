@@ -50,4 +50,38 @@ public sealed class ImapSummaryBatchesTests
         );
         Assert.AreSame(error, failure);
     }
+
+    [TestMethod]
+    public async Task IncompleteFetchRecoversMissingSummaryAndConfirmsExpungedUid()
+    {
+        var uids = new[] { new UniqueId(1), new UniqueId(2), new UniqueId(3) };
+        var retried = new List<uint>();
+        Task<IList<IMessageSummary>> Fetch(UniqueId[] batch, CancellationToken ct)
+        {
+            if (batch.Length > 1)
+                return Task.FromResult<IList<IMessageSummary>>(
+                    [Summary(1), Summary(1), Summary(9)]
+                );
+            retried.Add(batch[0].Id);
+            return Task.FromResult<IList<IMessageSummary>>(batch[0].Id == 2 ? [Summary(2)] : []);
+        }
+        var summaries = await ImapSummaryBatches.FetchForSynchronizationAsync(
+            uids,
+            Fetch,
+            (missing, _) =>
+            {
+                CollectionAssert.AreEqual(new[] { uids[2] }, missing);
+                return Task.FromResult<IList<UniqueId>>([]);
+            },
+            default
+        );
+        CollectionAssert.AreEqual(new uint[] { 2, 3 }, retried.ToArray());
+        CollectionAssert.AreEqual(
+            new uint[] { 1, 2 },
+            summaries.Select(x => x.UniqueId.Id).ToArray()
+        );
+    }
+
+    private static IMessageSummary Summary(uint uid) =>
+        new MessageSummary(0) { UniqueId = new UniqueId(uid), Envelope = new Envelope() };
 }
