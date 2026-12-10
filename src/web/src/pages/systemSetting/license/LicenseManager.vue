@@ -19,7 +19,7 @@
       </div>
     </div>
 
-    <q-input standout="bg-primary" label-color="white" v-model="license" dense @focus="onFocus" @blur="onBlur"
+    <q-input v-if="isSuperAdmin" type="password" autocomplete="off" standout="bg-primary" label-color="white" v-model="license" dense @focus="onFocus" @blur="onBlur"
       :label="licenseLabel" @keydown.enter="onActiveLicense">
       <template v-slot:append>
         <q-icon v-if="showActiveIcon" name="motion_photos_auto" @click="onActiveLicense" class="cursor-pointer"
@@ -36,8 +36,6 @@
 </template>
 
 <script lang="ts" setup>
-import logger from 'loglevel'
-
 import AsyncTooltip from 'src/components/asyncTooltip/AsyncTooltip.vue'
 import { confirmOperation, notifyError, notifySuccess, notifyUntil } from 'src/utils/dialog'
 import dayjs from 'dayjs'
@@ -104,7 +102,6 @@ async function onActiveLicense () {
 async function updateUserAccess () {
   // 重新拉取权限码
   const { data: { userInfo, token, access, installedPlugins } } = await userRelogin()
-  logger.debug('[Login] 用户重新登录:', userInfo, token, access)
 
   const userInfoStore = useUserInfoStore()
   userInfoStore.setInstalledPlugins(installedPlugins)
@@ -117,9 +114,7 @@ const activeInfo: Ref<ILicenseInfo> = ref({
   activeDate: dayjs().format('YYYY-MM-DD HH:mm'),
   expireDate: dayjs().add(99, 'year').format('YYYY-MM-DD HH:mm'),
   lastUpdateDate: dayjs().format('YYYY-MM-DD HH:mm'),
-  activeUser: 'admin',
-  licenseType: LicenseType.Community,
-  licenseIcon: 'mdi-crown'
+  licenseType: LicenseType.Community
 })
 function formatDate (datetime: string) {
   if (!datetime) return
@@ -139,20 +134,23 @@ onMounted(async () => {
   }
 
   // 如果是管理员，则更新授权后再拉取
-  if (isSuperAdmin) {
-    const { data: licenseInfo } = await updateExistingLicenseInfo()
-    activeInfo.value = licenseInfo
-  } else {
-    // 从服务器拉取激活信息
-    const { data: licenseInfo } = await getLicenseInfo()
-    activeInfo.value = licenseInfo
+  if (isSuperAdmin.value) {
+    try {
+      const { data: licenseInfo } = await updateExistingLicenseInfo()
+      activeInfo.value = licenseInfo
+      return
+    } catch {
+      // An old binding may still be pending release. Display the current license.
+    }
   }
+  const { data: licenseInfo } = await getLicenseInfo()
+  activeInfo.value = licenseInfo
 })
 // #endregion
 
 // #region 移除激活功能
 const showLicenseRemoveIcon = computed(() => {
-  return activeInfo.value.licenseType !== LicenseType.Community && isSuperAdmin
+  return activeInfo.value.licenseType !== LicenseType.Community && isSuperAdmin.value
 })
 async function onRemoveLicense () {
   const confirm = await confirmOperation(t('pages.license.deactivate'), t('pages.license.deactivateConfirmation'))

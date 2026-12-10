@@ -10,6 +10,9 @@ namespace UzonMail.Utils.Web.Access
     /// </summary>
     public interface IAccessBuilder : IScopedService<IAccessBuilder>
     {
+        /// <summary>Whether the permissions can be reused from the user cache.</summary>
+        bool IsCacheable => true;
+
         /// <summary>
         /// 生成用户的权限码
         /// </summary>

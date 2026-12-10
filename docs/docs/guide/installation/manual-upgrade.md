@@ -22,6 +22,12 @@ permalink: /guide/installation/manual-upgrade
 3. 从[历史版本 | 宇正群邮](https://uzonmail.uzoncloud.com/versions.html) 中下载最新版本并解压到原安装目录进行覆盖
 4. 还原 `appsettings.Production.json` 文件
 
+## 切换到离线授权
+
+升级前为已有付费授权换发 UzonServer 激活码。部署先启用 UzonServer 签发，再通过 `LicenseSigning:PublicKeys:<kid>` 配置相应的验签公钥，值为 DER SubjectPublicKeyInfo 的 Base64。系统管理员升级后在「系统设置 → 软件授权」中输入新码。
+
+首次激活和主动解绑需要联网。激活后可离线使用至许可证到期。后台解绑立即释放设备名额，已签发的许可证继续有效至原到期日。备份和恢复同一部署时请同时保留 `data/license` 中的设备标识、许可证和密钥目录。Windows 上许可证受原运行账户的 DPAPI 密钥保护。
+
 
 > 桌面端在关闭软件后，直接覆盖即可, 若没有修改配置，可不用备份。
 

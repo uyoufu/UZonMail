@@ -115,7 +115,7 @@ export default class HttpClient {
       // 当 response.status 不是 200 时触发
       async (error) => {
         const requestError = this.normalizeRequestError(error)
-        logger.error('[HttpClient] Response error:', requestError)
+        logger.error('[HttpClient] Response error:', requestError.code)
         const config = axios.isAxiosError(error)
           ? error.config as IAxiosRequestConfig | undefined
           : undefined
