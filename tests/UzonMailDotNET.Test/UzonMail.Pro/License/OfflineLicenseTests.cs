@@ -134,7 +134,7 @@ public sealed class OfflineLicenseTests
             new(handler, disposeHandler: false)
             {
                 BaseAddress = new Uri(
-                    "https://api.uzonserver.uzoncloud.com/api/v1/licensing/uzonmail/"
+                    "https://api.uzoncloud.com/api/v1/licensing/"
                 )
             };
     }
@@ -154,6 +154,7 @@ public sealed class OfflineLicenseTests
             Assert.AreEqual(string.Empty, request.RequestUri!.Query);
             var body = await request.Content!.ReadFromJsonAsync<ActivationBody>(cancellationToken);
             Assert.AreEqual(Code, body?.Code);
+            Assert.AreEqual("uzonmail", body?.Product);
             if (Unavailable)
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             if (request.RequestUri.AbsolutePath.EndsWith("/deactivate", StringComparison.Ordinal))
@@ -191,5 +192,5 @@ public sealed class OfflineLicenseTests
         }
     }
 
-    private sealed record ActivationBody(string Code, string DeviceId);
+    private sealed record ActivationBody(string Product, string Code, string DeviceId);
 }
