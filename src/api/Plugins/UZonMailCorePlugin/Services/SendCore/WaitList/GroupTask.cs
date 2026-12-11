@@ -576,16 +576,18 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
             _activeLeases[descriptor.Id] = lease;
 
             // 拉取发件项
-            var sendingItem = await payloadReader.ReadAsync(
+            var payload = await payloadReader.ReadAsync(
                 sendingContext.SqlContext,
-                descriptor.Id
+                descriptor.Id,
+                senderAccount.Id
             );
-            if (sendingItem == null)
+            if (payload == null)
             {
                 CompleteAcquisition(descriptor, lease);
                 return null;
             }
 
+            var sendingItem = payload.Item;
             _templateResolver?.AddSendingItemTemplate(sendingItem.Id, sendingItem.EmailTemplateId);
 
             var filters = sendingContext.Provider.GetServices<ISendingItemFilter>();
@@ -609,7 +611,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
             var preparer = sendingContext.Provider.GetRequiredService<ISendItemPreparer>();
             var preparedItem = await preparer.PrepareAsync(
                 sendingContext,
-                sendingItem,
+                payload,
                 senderAccount,
                 _sendingGroup,
                 _templateResolver ?? throw new InvalidOperationException("发件组模板解析器尚未初始化"),

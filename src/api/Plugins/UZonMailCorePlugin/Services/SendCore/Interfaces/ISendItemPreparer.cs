@@ -1,9 +1,7 @@
-using UzonMail.CorePlugin.Database.SQL.EmailSending;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
 using UzonMail.CorePlugin.Services.SendCore.WaitList;
-using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailSending;
 
 namespace UzonMail.CorePlugin.Services.SendCore.Interfaces
@@ -15,7 +13,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Interfaces
         /// </summary>
         Task<PreparedSendItem> PrepareAsync(
             SendingContext sendingContext,
-            SendingItem sendingItem,
+            SendItemPayload payload,
             SenderEmailAddress senderAccount,
             SendingGroup sendingGroup,
             SendingGroupTemplateResolver templateResolver,

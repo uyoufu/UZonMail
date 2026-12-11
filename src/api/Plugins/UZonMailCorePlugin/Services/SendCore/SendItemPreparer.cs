@@ -10,6 +10,7 @@ using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Services.Settings.Model;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailSending;
+using UzonMail.Utils.Extensions;
 using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.SendCore;
@@ -26,7 +27,7 @@ public sealed class SendItemPreparer(
     /// <inheritdoc />
     public async Task<PreparedSendItem> PrepareAsync(
         SendingContext sendingContext,
-        SendingItem sendingItem,
+        SendItemPayload payload,
         SenderEmailAddress senderAccount,
         SendingGroup sendingGroup,
         SendingGroupTemplateResolver templateResolver,
@@ -34,6 +35,7 @@ public sealed class SendItemPreparer(
     )
     {
         var db = sendingContext.SqlContext;
+        var sendingItem = payload.Item;
         var variables = new SendingItemExcelData(sendingItem.Data);
         var setting = await settingsService.GetSetting<SendingSetting>(db, sendingItem.UserId);
         var attachments = await attachmentResolver.ResolveAsync(sendingItem);
@@ -44,6 +46,44 @@ public sealed class SendItemPreparer(
             sendingItem,
             variables
         );
+        var (subject, htmlBody) = await PrepareContentAsync(
+            sendingItem,
+            senderAccount,
+            sendingGroup,
+            variables,
+            setting,
+            originBody
+        );
+        var replyToEmails = payload
+            .ReplyToEmails.SplitBySeparators()
+            .Where(email => email.Length > 0)
+            .Distinct()
+            .ToArray();
+        if (replyToEmails.Length == 0)
+            replyToEmails = [.. setting.ReplyToEmailsList.Where(email => email.Length > 0)];
+
+        return new PreparedSendItem(
+            sendingItem,
+            senderAccount,
+            variables,
+            subject,
+            htmlBody,
+            attachments,
+            replyToEmails,
+            [.. proxyIds],
+            setting
+        );
+    }
+
+    private async Task<(string Subject, string HtmlBody)> PrepareContentAsync(
+        SendingItem sendingItem,
+        SenderEmailAddress senderAccount,
+        SendingGroup sendingGroup,
+        SendingItemExcelData variables,
+        SendingSetting setting,
+        string originBody
+    )
+    {
         var isNewInboxMessage = sendingGroup.SourceType == SendingGroupSourceType.ConversationNew;
         var originSubject =
             isNewInboxMessage && sendingItem.Subject is not null
@@ -74,22 +114,7 @@ public sealed class SendItemPreparer(
         var subject = isNewInboxMessage
             ? originSubject
             : await contentDecorateService.ResolveVariables(subjectParams, originSubject);
-        var replyRecipientEmails =
-            senderAccount.ReplyToEmails.Count > 0
-                ? senderAccount.ReplyToEmails
-                : setting.ReplyToEmailsList;
-
-        return new PreparedSendItem(
-            sendingItem,
-            senderAccount,
-            variables,
-            subject,
-            htmlBody,
-            attachments,
-            [.. replyRecipientEmails],
-            [.. proxyIds],
-            setting
-        );
+        return (subject, htmlBody);
     }
 
     private static async Task<string> GetOriginBodyAsync(

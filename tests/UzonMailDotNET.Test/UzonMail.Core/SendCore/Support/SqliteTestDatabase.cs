@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using UzonMail.DB.SQL;
 
 namespace UzonMailDotNET.Test.UzonMail.Core.SendCore.Support;
@@ -19,11 +20,14 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
 
     internal SqlContext Db { get; }
 
-    internal static async Task<SqliteTestDatabase> CreateAsync()
+    internal static async Task<SqliteTestDatabase> CreateAsync(params IInterceptor[] interceptors)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<SqlContext>().UseSqlite(connection).Options;
+        var options = new DbContextOptionsBuilder<SqlContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(interceptors)
+            .Options;
         var db = new SqlContext(options);
         await db.Database.EnsureCreatedAsync();
         return new SqliteTestDatabase(connection, db);

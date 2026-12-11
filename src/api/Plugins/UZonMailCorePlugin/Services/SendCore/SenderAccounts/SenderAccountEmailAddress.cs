@@ -2,7 +2,6 @@ using log4net;
 using MailKit.Security;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.DB.SQL.Core.EmailSending;
-using UzonMail.Utils.Extensions;
 
 namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
 {
@@ -150,11 +149,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
         public long ProxyId => SenderAccount.ProxyId ?? 0;
 
         /// <summary>
-        /// 回复至邮箱
-        /// </summary>
-        public List<string> ReplyToEmails { get; set; } = [];
-
-        /// <summary>
         /// 错误原因
         /// </summary>
         public string ErroredMessage { get; private set; } = "";
@@ -230,7 +224,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
             Name = senderAccount.Name;
             Id = senderAccount.Id;
 
-            ReplyToEmails = senderAccount.ReplyToEmails.SplitBySeparators().Distinct().ToList();
             SentTotalToday = senderAccount.SentTotalToday;
             // 旧数据没有计数日期，首次加载时按当天计数，避免升级后意外突破日限额。
             _sentCountDateUtc =
@@ -255,7 +248,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
             lock (_stateLock)
             {
                 Type |= data.Type;
-                ReplyToEmails = data.ReplyToEmails;
 
                 foreach (var targetId in data.GetSendingTargetsSnapshot())
                     _sendingTargetIds.Add(targetId);

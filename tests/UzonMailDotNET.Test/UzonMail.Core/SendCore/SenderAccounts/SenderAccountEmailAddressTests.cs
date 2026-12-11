@@ -13,20 +13,12 @@ public sealed class SenderEmailAddressTests
     public void Constructor_NormalizesSenderSnapshot()
     {
         var address = SendCoreTestEntityFactory.CreateSenderAccountAddress(
-            configure: senderAccount =>
-            {
-                senderAccount.ReplyToEmails = "first@test.com;first@test.com;second@test.com";
-                senderAccount.SentTotalToday = 3;
-            }
+            configure: senderAccount => senderAccount.SentTotalToday = 3
         );
 
         Assert.AreEqual("password", address.PlainPassword);
         Assert.AreEqual(address.Email, address.SmtpAuthUserName);
         Assert.AreEqual(3, address.SentTotalToday);
-        CollectionAssert.AreEquivalent(
-            new[] { "first@test.com", "second@test.com" },
-            address.ReplyToEmails
-        );
     }
 
     [TestMethod]
@@ -57,11 +49,7 @@ public sealed class SenderEmailAddressTests
         var shared = SendCoreTestEntityFactory.CreateSenderAccountAddress();
         var specific = SendCoreTestEntityFactory.CreateSenderAccountAddress(
             type: SenderEmailAddressType.Specific,
-            sendingItemIds: [5, 6],
-            configure: senderAccount =>
-            {
-                senderAccount.ReplyToEmails = "updated@test.com";
-            }
+            sendingItemIds: [5, 6]
         );
 
         shared.Update(specific);
