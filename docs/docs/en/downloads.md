@@ -5,6 +5,49 @@ description: This page contains all historical releases of UzonMail. UzonMail is
 permalink: /en/downloads
 ---
 
+## 0.24.1
+
+> Release Date: 2026-12-13
+
+### New Features
+
+1. Manage sending and receiving capabilities through unified email accounts, with automatic IMAP server setting suggestions.
+2. Add an inbox with automatic IMAP Inbox and Sent synchronization, conversation replies, new message composition, message deletion, and attachment downloads.
+3. Add conversation categories and tags, with priority, pinning, muting, remarks, unread status, and category-aware search.
+4. Add desktop notifications and direct navigation to conversations, with inbox view state restoration.
+5. Display message headers and delivery route information.
+6. Support offline license signing, verification, and activation, and improve the administrator license management interface.
+
+### Improvements
+
+1. Improve conversation timelines with paginated history, virtual scrolling, message previews, thread navigation, and responsive layouts. Scrolling beyond locally available messages now checks for missing server history.
+2. Add collapsible reply panels, preserve drafts per target message, remember the selected receiving account, and support navigating to quoted messages. Preview and validate reply and reply-all recipients before sending.
+3. Preview templates in a dedicated dialog and enter placeholder variables before applying them.
+4. Share SMTP and IMAP credentials when creating Basic accounts, use the email address when the login name is blank, and support IMAP-only configuration. Existing account settings are prefilled when editing, with independent credentials preserved.
+5. Localize email account Excel import and export columns, add row-level validation and import progress, and support proxy, daily limit, reply-to, and retention fields.
+6. Add a draggable file category pane divider and preserve its width when collapsing and restoring the pane.
+7. Remove the todo module and the email account weight setting.
+
+### Bug Fixes
+
+1. Apply the sender's latest reply-to settings when sending, with global settings used when sender reply-to addresses are empty.
+2. Recover IMAP messages whose remote locations have changed. Show localized errors and an inline retry option when message bodies cannot be loaded.
+3. Restore deleted contacts when creating them again, preserving their identity and history. Reject existing and normalized duplicate contacts, and validate recipient groups before batch changes.
+4. Trim activation codes before validation and submission, accept 4–128 visible ASCII characters, and update validation messages.
+5. Keep the reply editor height stable while typing and pasting, fill the available panel space, and reset expanded state when switching conversations.
+6. Retry updater installation when files are temporarily locked.
+7. Correct curly brace rendering in data source format tooltips and template placeholder descriptions.
+
+### Downloads
+
+[uzonmail-desktop-win-x64-0.24.1.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.1.0.zip)
+
+[uzonmail-service-win-x64-0.24.1.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.1.0.zip)
+
+[uzonmail-service-linux-x64-0.24.1.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.1.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.24.0
 
 > Release Date: 2026-12-13
