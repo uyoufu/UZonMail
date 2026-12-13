@@ -11,32 +11,32 @@ permalink: /en/downloads
 
 ### New Features
 
-1. Added a unified email account management page for sending and receiving settings, with automatic IMAP server parameter detection.
-2. Added an IMAP inbox with incoming-mail monitoring, Sent folder synchronization, conversation views, threaded replies, new-message composition, message deletion, and attachment downloads. Message details include delivery routes and headers.
-3. Added conversation categories, priorities, pinning, muting, remarks, unread status, and tags. Search supports addresses, category names, and tags, and muted categories apply to incoming mail.
-4. Added desktop notifications that open the relevant conversation, with inbox deep links and view-state restoration.
-5. Added reply and reply-all recipient previews and validation, quoted-text selection, and navigation back to quoted messages.
-6. Added reply templates with placeholder variables and a dedicated preview dialog with variable inputs.
-7. Added on-demand IMAP history retrieval when scrolling beyond locally stored messages, importing missing mail from server history.
-8. Added offline license activation, signing, and verification, and improved the administrator license management interface.
+1. Added a unified email account management page for configuring sending and receiving capabilities under one account.
+2. Added an inbox with IMAP synchronization for Inbox and Sent folders, conversation views, address search, message composition, replies, and deletion.
+3. Added conversation categories, tags, priorities, pinning, muting, remarks, and unread state management, with category and tag search and incoming-mail mute rules.
+4. Added desktop notifications for incoming mail, with navigation to the relevant conversation, deep links, and restoration of the inbox view state.
+5. Added attachment downloads, message header and delivery route details, navigation between related messages, and selection-based quoting.
+6. Added reply templates with search, a dedicated preview dialog, and editable placeholder variables.
+7. Added offline license activation, signing, and verification, and improved the administrator license management interface.
 
 ### Improvements
 
-1. Improved conversation browsing with cursor pagination, virtual scrolling, message preview text, and thread navigation. History synchronization preserves the timeline position and latest-message previews.
-2. Added persistent reply drafts and receiving-account selection. Reply actions now show the reply subject and a sending indicator on the relevant message.
-3. Improved inbox context menus, message action menus, narrow-pane layouts, and conversation spacing.
-4. Simplified Basic account setup with shared SMTP and IMAP credentials. Blank login names fall back to the email address, existing protocol settings are prefilled when editing, and IMAP-only setup is supported.
-5. Localized email account Excel import/export columns to the current interface language. Added row-level validation messages, batch import progress, and fields for proxies, daily limits, reply-to addresses, and retention settings.
-6. Added a draggable file-category pane divider that preserves its width when collapsed and restored, with improved category-tree scrolling.
-7. Added a title bar and close button to low-code dialogs and unified cancellation behavior.
+1. Simplified email account setup with automatic SMTP/IMAP parameter inference, shared login credentials for new Basic accounts, email-address fallback when the login name is blank, and support for IMAP-only configuration. Existing connection settings are prefilled when editing accounts.
+2. Localized email account import/export columns to the current interface language. Added row-level validation, detailed errors, import progress, and support for proxy, daily limit, reply-to, and retention fields.
+3. Improved conversation timelines with paginated history, virtual scrolling, message previews, and automatic retrieval of missing server history when scrolling beyond locally stored messages.
+4. Improved replying with recipient previews for Reply and Reply All, drafts saved per target message, a collapsible composer, navigation to quoted messages, and reply progress shown on the target message.
+5. Refined inbox context menus, message actions, and narrow-pane navigation. Improved dialog close controls and preserved the selected receiving account.
+6. Added a draggable category pane divider in the file manager and preserved its width when collapsing and restoring the pane.
+7. Removed the todo module.
 
 ### Bug Fixes
 
-1. Fixed sending to use the sender’s latest reply-to addresses, with a fallback to global settings when sender addresses are empty.
-2. Improved recovery of remote IMAP messages after UID validity changes or when stored locations become stale. Message-body loading failures now display inline with a retry option and localized errors when the remote message is unavailable.
-3. Fixed reply editor height instability while typing and pasting, improved workspace height and responsive layouts, and reset the expanded reply state when switching conversations.
-4. Fixed updater installation failures caused by temporary file locks by adding retries during file replacement.
-5. Fixed the display of braces in data-source format tooltips and template placeholder descriptions.
+1. Fixed sending to use the latest sender reply-to addresses, falling back to global settings when the sender has none configured.
+2. Fixed retrieval of IMAP messages affected by changed server identifiers or stale locations. Message body loading failures now show localized errors and support retrying.
+3. Fixed reply recipient validation to prevent invalid or incorrectly split recipient lists.
+4. Fixed inbox workspace height and responsive layout issues, stabilized reply editor height while typing and pasting, and reset its expanded state when switching conversations.
+5. Fixed the offline activation endpoint and request parameters, including the product identifier, and corrected license update request parameters.
+6. Improved updater installation handling for temporary file locks by retrying file replacement.
 
 ### Downloads
 
