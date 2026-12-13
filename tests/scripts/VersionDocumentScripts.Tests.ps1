@@ -296,8 +296,8 @@ Describe 'Version document scripts' {
         }
     }
 
-    It 'parses bilingual release notes returned by OpenCode' {
-        . (Import-VersionDocumentScriptFunction -FunctionName 'ConvertFrom-OpenCodeReleaseNotes')
+    It 'parses bilingual release notes returned by a provider' {
+        Import-Module (Join-Path $repositoryRoot 'scripts/internal/UzonMail.ReleaseNotes.psm1')
         $jsonOutput = @'
 {
   "zhMarkdown": "### 功能新增\n\n1. 支持包含引号的发布说明",
@@ -305,31 +305,31 @@ Describe 'Version document scripts' {
 }
 '@
 
-        $releaseNotes = ConvertFrom-OpenCodeReleaseNotes -OutputLines @($jsonOutput)
+        $releaseNotes = ConvertFrom-ReleaseNotes -OutputLines @($jsonOutput)
 
         $releaseNotes.zhMarkdown | Should Be "### 功能新增`n`n1. 支持包含引号的发布说明"
         $releaseNotes.enMarkdown | Should Be "### New Features`n`n1. Support a user's quoted release note"
     }
 
     It 'accepts release note JSON in a single code block' {
-        . (Import-VersionDocumentScriptFunction -FunctionName 'ConvertFrom-OpenCodeReleaseNotes')
+        Import-Module (Join-Path $repositoryRoot 'scripts/internal/UzonMail.ReleaseNotes.psm1')
         $jsonCodeBlock = @'
 ```json
 {"zhMarkdown":"### 功能优化","enMarkdown":"### Improvements"}
 ```
 '@
 
-        $releaseNotes = ConvertFrom-OpenCodeReleaseNotes -OutputLines @($jsonCodeBlock)
+        $releaseNotes = ConvertFrom-ReleaseNotes -OutputLines @($jsonCodeBlock)
 
         $releaseNotes.zhMarkdown | Should Be '### 功能优化'
         $releaseNotes.enMarkdown | Should Be '### Improvements'
     }
 
-    It 'rejects malformed or incomplete OpenCode release notes' {
-        . (Import-VersionDocumentScriptFunction -FunctionName 'ConvertFrom-OpenCodeReleaseNotes')
+    It 'rejects malformed or incomplete release notes' {
+        Import-Module (Join-Path $repositoryRoot 'scripts/internal/UzonMail.ReleaseNotes.psm1')
         Assert-VersionDocumentScriptFailure -Action {
-            ConvertFrom-OpenCodeReleaseNotes -OutputLines @()
-        } -ExpectedMessage 'OpenCode'
+            ConvertFrom-ReleaseNotes -OutputLines @()
+        } -ExpectedMessage 'AI'
 
         $invalidOutputs = @(
             '',
@@ -342,13 +342,13 @@ Describe 'Version document scripts' {
 
         foreach ($invalidOutput in $invalidOutputs) {
             Assert-VersionDocumentScriptFailure -Action {
-                ConvertFrom-OpenCodeReleaseNotes -OutputLines @($invalidOutput)
-            } -ExpectedMessage 'OpenCode|JSON'
+                ConvertFrom-ReleaseNotes -OutputLines @($invalidOutput)
+            } -ExpectedMessage 'AI|JSON'
         }
     }
 
-    It 'requires opencode to derive user-visible release notes from Git history' {
-        $releaseScriptContent = Get-Content -LiteralPath $releaseScriptPath -Raw
+    It 'uses AI to derive user-visible release notes from Git history' {
+        $releaseScriptContent = (Get-Content -LiteralPath $releaseScriptPath -Raw) + (Get-Content (Join-Path $repositoryRoot 'scripts/internal/UzonMail.ReleaseNotes.psm1') -Raw)
 
         $releaseScriptContent | Should Match 'Get-PreviousVersionTag'
         $releaseScriptContent | Should Match 'git log --no-merges'
@@ -358,8 +358,6 @@ Describe 'Version document scripts' {
         $releaseScriptContent | Should Match 'scripts/internal/update-version-doc\.ps1'
         $releaseScriptContent | Should Match '最终响应只能是一个 JSON 对象'
         $releaseScriptContent | Should Match '不得执行任何命令、调用工具、读取或修改文件'
-        $releaseScriptContent | Should Match '\$opencodeOutput = @\(\$opencodePrompt \| & opencode run --dir \$repositoryRoot --pure\)'
-        $releaseScriptContent | Should Match 'ConvertFrom-OpenCodeReleaseNotes'
         $releaseScriptContent | Should Match '& \$updateScriptPath -Version \$version'
         $releaseScriptContent | Should Match '不得执行 `git show`'
         $releaseScriptContent | Should Not Match '可使用 `git show <提交哈希>`'
@@ -385,7 +383,7 @@ Describe 'Version document scripts' {
         Get-Content -LiteralPath (Join-Path -Path $fixtureRoot -ChildPath 'docs/docs/.vuepress/public/updates/latest.json') -Raw | Should Match '0\.23\.0\.5'
     }
 
-    It 'accepts Markdown from the pipeline used by opencode' {
+    It 'accepts Markdown from the Markdown pipeline' {
         $fixtureRoot = Join-Path -Path $TestDrive -ChildPath 'pipeline-release'
         New-VersionDocumentFixture -FixtureRoot $fixtureRoot
         $markdownBody = "### Bug 修复`n`n1. 修复版本文档发布流程"

@@ -5,7 +5,7 @@
 ## 前置条件
 
 - PowerShell 脚本需要 PowerShell 7（`pwsh`）
-- 构建脚本按目标检测所需工具；完整发布还需要 `bun`、`.NET SDK`、`7z.exe`、Docker、`od` 和 OpenCode
+- 构建脚本按目标检测所需工具；完整发布还需要 `bun`、`.NET SDK`、`7z.exe`、Docker、`od` 和 Codex CLI（选择 OpenCode 时需要 OpenCode）
 - 发布会提交、推送分支与标签，并上传安装包和 Docker 镜像。执行前请确保工作区无未提交变更
 
 ## 公开脚本
@@ -50,3 +50,17 @@ Docker 构建自动探测 Windows 的 `7890` HTTP 代理端口，每个地址最
 `start` 和 `refresh` 要求 .NET 10 SDK。新启动的服务后台运行 Server 配置，等待 GET /api/v1/health 返回 200 Healthy 后退出并保留后端；可通过 `-StartupTimeoutSeconds` 调整默认 120 秒的启动等待。健康表示宿主及启动初始化完成，不持续探测外部依赖。后端代码有修改时统一使用 `refresh`。
 
 [BACKEND_READY] 输出启动进程 PID、服务 PID、真实健康地址及 stdout/stderr 日志路径。日志保存在已忽略的 build/debug-backend 目录。启动失败或就绪前取消只清理本次进程树，保留日志；就绪后不会自动关闭。E2E 可直接调用脚本，不需额外套后台进程。
+
+## 发布记录生成
+
+`publish.ps1` 和 `new-version-doc.ps1` 默认使用已安装并完成认证的 Codex CLI。
+通过 `-ReleaseNotesProvider OpenCode` 选择 OpenCode，通过 `-ReleaseNotesTimeoutSeconds` 调整默认 600 秒的生成超时，范围为 1–3600 秒。
+模型和认证沿用所选 CLI 的配置。入口会先检查 CLI 及所需参数，生成或校验失败即中止发布，错误包含提供方和失败原因。
+
+```powershell
+pwsh -File ./scripts/publish.ps1 v0.24.0 -ReleaseNotesProvider OpenCode
+pwsh -File ./scripts/new-version-doc.ps1 -Version 0.24.0 -ReleaseNotesTimeoutSeconds 900
+```
+
+内部发布记录模块聚合提示词、CLI 进程管理和双语 JSON 校验。Codex 使用 stdin、只读沙箱、输出 schema 和最终响应文件，OpenCode 使用 stdin 和 JSON 事件流。超时或取消会停止本次进程树并清理临时文件。
+文档发布成功后返回 `master`，版本标签明确指向 `master` 提交。合并冲突时保留现场以便处理。
