@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Options;
 using UzonMail.CorePlugin.Services.Cache;
 using UzonMail.CorePlugin.Services.Config;
 using UzonMail.CorePlugin.Services.Permission;
+using UzonMail.ProPlugin.Controllers.License.DTOs;
 using UzonMail.ProPlugin.Services.License;
 using UzonMail.ProPlugin.Services.Permission;
 using UzonMail.Utils.Web.Access;
@@ -107,6 +109,82 @@ public sealed class OfflineLicenseTests
 
     public TestContext TestContext { get; set; } = null!;
 
+    public static IEnumerable<object[]> ValidCodes =>
+        new[]
+        {
+            "m!~4",
+            Code,
+            new string('x', 128),
+            string.Concat(Enumerable.Range(0x21, 94).Select(value => (char)value)),
+            "Mixed-Case_Code/2026+!=",
+        }.Select(code => new object[] { code });
+
+    public static IEnumerable<object[]> InvalidCodes =>
+        new[]
+        {
+            "",
+            " \t\r\n",
+            "abc",
+            new string('x', 129),
+            "ab cd",
+            "ab\tcd",
+            "ab\ncd",
+            "abc\0",
+            "abc\u007f",
+            "中文激活码",
+            "abc😀"
+        }
+            .Concat(Enumerable.Range(0, 33).Select(value => $"ab{(char)value}cd"))
+            .Select(code => new object[] { code });
+
+    [TestMethod]
+    [DynamicData(nameof(ValidCodes))]
+    public async Task CustomCodesAreTrimmedAndPreservedThroughRestartAndDeactivation(string code)
+    {
+        var directory = Directory.CreateTempSubdirectory("uzon-license-test-");
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var handler = new LicenseHttpHandler(key, code);
+            var manager = Manager(directory.FullName, key, handler);
+            var request = new ActivateLicenseRequest($" \t{code}\r\n ");
+            Assert.IsTrue(
+                Validator.TryValidateObject(request, new ValidationContext(request), [], true)
+            );
+            var activated = await manager.Activate(
+                request.LicenseCode,
+                TestContext.CancellationToken
+            );
+            Assert.IsTrue(activated.Ok, activated.Message);
+            Assert.AreEqual(LicenseType.Professional, activated.Data?.LicenseType);
+            var restarted = Manager(directory.FullName, key, handler);
+            await restarted.Load(TestContext.CancellationToken);
+            Assert.IsTrue((await restarted.Activate(code, TestContext.CancellationToken)).Ok);
+            Assert.AreEqual(1, handler.Calls);
+            Assert.IsTrue((await restarted.Deactivate(TestContext.CancellationToken)).Ok);
+            Assert.AreEqual(2, handler.Calls);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(InvalidCodes))]
+    public async Task InvalidCodesFailBeforeNetworkOrStorageAccess(string code)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"uzon-license-test-{Guid.NewGuid():N}");
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var handler = new LicenseHttpHandler(key);
+        var result = await Manager(root, key, handler)
+            .Activate(code, TestContext.CancellationToken);
+        Assert.IsFalse(result.Ok);
+        StringAssert.Contains(result.Message, "4–128");
+        Assert.AreEqual(0, handler.Calls);
+        Assert.IsFalse(Directory.Exists(root));
+    }
+
     private static LicenseTokenVerifier Verifier(string kid, string key) =>
         new(Options.Create(new LicenseSigningOptions { PublicKeys = { [kid] = key } }));
 
@@ -133,13 +211,12 @@ public sealed class OfflineLicenseTests
         public HttpClient CreateClient(string name) =>
             new(handler, disposeHandler: false)
             {
-                BaseAddress = new Uri(
-                    "https://api.uzoncloud.com/api/v1/licensing/"
-                )
+                BaseAddress = new Uri("https://api.uzoncloud.com/api/v1/licensing/")
             };
     }
 
-    private sealed class LicenseHttpHandler(ECDsa key) : HttpMessageHandler
+    private sealed class LicenseHttpHandler(ECDsa key, string expectedCode = Code)
+        : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public bool Unavailable { get; set; }
@@ -153,7 +230,7 @@ public sealed class OfflineLicenseTests
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual(string.Empty, request.RequestUri!.Query);
             var body = await request.Content!.ReadFromJsonAsync<ActivationBody>(cancellationToken);
-            Assert.AreEqual(Code, body?.Code);
+            Assert.AreEqual(expectedCode, body?.Code);
             Assert.AreEqual("uzonmail", body?.Product);
             if (Unavailable)
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);

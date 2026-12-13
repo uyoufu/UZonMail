@@ -57,8 +57,9 @@ function onBlur () {
 }
 
 // 验证激活码是否合法
+const trimmedLicense = computed(() => license.value.trim())
 const isLicenseValid = computed(() => {
-  return license.value.length > 0
+  return /^[!-~]{4,128}$/.test(trimmedLicense.value)
 })
 const activeIconColor = computed(() => {
   return isLicenseValid.value ? 'positive' : 'white'
@@ -76,6 +77,7 @@ const userInfoStore = useUserInfoStore()
 const routeStore = useRoutesStore()
 
 async function onActiveLicense () {
+  const code = trimmedLicense.value
   // 验证授权码是否合法
   if (!isLicenseValid.value) {
     notifyError(t('pages.license.licenseCodeLengthRequirement'))
@@ -87,7 +89,7 @@ async function onActiveLicense () {
 
   await notifyUntil(async () => {
     // 调用升级接口
-    const { data: licenseInfo } = await updateLicenseInfo(license.value)
+    const { data: licenseInfo } = await updateLicenseInfo(code)
     activeInfo.value = licenseInfo
   }, t('pages.license.versionLicense'), t('pages.license.upgrading'))
 
