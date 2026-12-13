@@ -55,7 +55,7 @@ public sealed class RecipientContactsController(SqlContext db, TokenService toke
         [FromBody] CreateRecipientContactDto request
     )
     {
-        var entity = await CreateEntityAsync(request);
+        var entity = (await PrepareContactsAsync([request])).Single();
         await db.SaveChangesAsync();
         return (
             await SelectDtos(QueryRecipientContacts(entity.UserId).Where(x => x.Id == entity.Id))
@@ -84,9 +84,7 @@ public sealed class RecipientContactsController(SqlContext db, TokenService toke
         if (duplicateEmails.Count > 0)
             throw new KnownException($"批量请求包含重复收件人：{string.Join(", ", duplicateEmails)}");
 
-        var created = new List<RecipientContact>();
-        foreach (var request in requests)
-            created.Add(await CreateEntityAsync(request));
+        var created = await PrepareContactsAsync(requests);
         await db.SaveChangesAsync();
         var createdIds = created.Select(x => x.Id).ToList();
         return (
@@ -162,32 +160,82 @@ public sealed class RecipientContactsController(SqlContext db, TokenService toke
         return true.ToSuccessResponse();
     }
 
-    private async Task<RecipientContact> CreateEntityAsync(CreateRecipientContactDto request)
+    private async Task<List<RecipientContact>> PrepareContactsAsync(
+        IReadOnlyCollection<CreateRecipientContactDto> requests
+    )
     {
         var userId = tokenService.GetUserSqlId();
-        await EnsureRecipientGroupAsync(userId, request.EmailGroupId);
-        var normalizedEmail = EmailAccountService.NormalizeEmail(request.Email);
-        if (
-            await db.RecipientContacts.AnyAsync(x =>
-                x.UserId == userId && x.NormalizedEmail == normalizedEmail
-            )
-        )
-            throw new KnownException($"收件人 {request.Email} 已存在");
+        var normalizedEmails = requests
+            .Select(x => EmailAccountService.NormalizeEmail(x.Email))
+            .ToList();
+        await EnsureRecipientGroupsAsync(
+            userId,
+            requests.Select(x => x.EmailGroupId).Distinct().ToList()
+        );
 
-        var contact = new RecipientContact
+        // 唯一键包含逻辑删除记录。恢复原记录以保留验证、投递历史及发件关联。
+        var existing = await db
+            .RecipientContacts.IgnoreQueryFilters()
+            .Where(x => x.UserId == userId && normalizedEmails.Contains(x.NormalizedEmail))
+            .ToDictionaryAsync(x => x.NormalizedEmail);
+        var activeContact = existing.Values.FirstOrDefault(x => !x.IsDeleted);
+        if (activeContact is not null)
+            throw new KnownException($"收件人 {activeContact.Email} 已存在");
+
+        var organizationId = tokenService.GetOrganizationId();
+        return requests
+            .Select(request =>
+            {
+                existing.TryGetValue(
+                    EmailAccountService.NormalizeEmail(request.Email),
+                    out var contact
+                );
+                return PrepareContact(request, contact, userId, organizationId);
+            })
+            .ToList();
+    }
+
+    private RecipientContact PrepareContact(
+        CreateRecipientContactDto request,
+        RecipientContact? contact,
+        long userId,
+        long organizationId
+    )
+    {
+        if (contact is null)
         {
-            UserId = userId,
-            OrganizationId = tokenService.GetOrganizationId(),
-            EmailGroupId = request.EmailGroupId,
-            Email = request.Email,
-            Name = request.Name,
-            Description = request.Description,
-            Remark = request.Remark,
-            MinimumCooldownHours = request.MinimumCooldownHours,
-            ValidationStatus = RecipientValidationStatus.Unverified,
-        };
-        db.RecipientContacts.Add(contact);
+            contact = new RecipientContact
+            {
+                UserId = userId,
+                OrganizationId = organizationId,
+                ValidationStatus = RecipientValidationStatus.Unverified,
+            };
+            db.RecipientContacts.Add(contact);
+        }
+
+        contact.IsDeleted = false;
+        contact.EmailGroupId = request.EmailGroupId;
+        contact.Email = request.Email;
+        contact.Name = request.Name;
+        contact.Description = request.Description;
+        contact.Remark = request.Remark;
+        contact.MinimumCooldownHours = request.MinimumCooldownHours;
         return contact;
+    }
+
+    private async Task EnsureRecipientGroupsAsync(long userId, List<long> groupIds)
+    {
+        var validGroupIds = await db
+            .EmailGroups.AsNoTracking()
+            .Where(x =>
+                groupIds.Contains(x.Id)
+                && x.UserId == userId
+                && x.Category == EmailGroupCategory.RecipientEmail
+            )
+            .Select(x => x.Id)
+            .ToListAsync();
+        if (groupIds.Except(validGroupIds).Any())
+            throw new KnownException("收件人分组不存在");
     }
 
     private async Task EnsureRecipientGroupAsync(long userId, long emailGroupId)
@@ -203,7 +251,7 @@ public sealed class RecipientContactsController(SqlContext db, TokenService toke
     }
 
     private IQueryable<RecipientContact> QueryRecipientContacts(long userId) =>
-        db.RecipientContacts.Where(x => x.UserId == userId);
+        db.RecipientContacts.AsNoTracking().Where(x => x.UserId == userId);
 
     /// <summary>
     /// 保持所有 SQL 筛选作用于实体字段，避免 EF Core 继续翻译 record DTO 的成员访问。
