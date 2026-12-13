@@ -27,11 +27,14 @@
 
 构建成功后，脚本提交版本文件，再调用 `new-version-doc.ps1` 发布文档。仅在版本文档发布成功后才会推送 `master` 和新版本标签。
 
+Docker 构建自动探测 Windows 的 `7890` HTTP 代理端口，每个地址最多等待 2 秒。可连接时通过构建参数提供给依赖安装步骤，否则直连。代理启用后安装失败会终止构建并保留错误。生成的镜像运行时默认直连。本机 Docker 使用 `host.docker.internal`，WSL 镜像网络使用回环地址与 host 构建网络，NAT 模式使用 Windows 网关地址。
+
 ## 内部实现
 
 - `internal/update-release-version.ps1` 由 `publish.ps1` 调用，将三段式发布版本写入服务端、桌面端和前端配置的四段式版本字段
 - `internal/update-version-doc.ps1` 由 `new-version-doc.ps1` 调用，写入中英文下载页和更新清单
 - `UzonMail.Build.psm1` 是 `build.ps1` 的共享实现模块
+- `UzonMail.DockerBuild.psm1` 负责 Docker 构建和远程 Linux 包读取，`UzonMail.DockerProxy.psm1` 负责代理探测与构建参数
 - `Dockerfile` 是构建服务端镜像时使用的 Docker 文件
 
 内部脚本与模块不面向直接调用，调用入口和参数由对应公开脚本维护。

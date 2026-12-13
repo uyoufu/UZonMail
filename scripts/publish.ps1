@@ -4,6 +4,7 @@
 
 .DESCRIPTION
 发布步骤在同一 PowerShell 进程内组合现有脚本，使版本文件回滚由此入口统一负责。
+Docker 构建自动探测 Windows 7890 HTTP 代理，可连接时仅用于构建依赖安装，否则直连。
 #>
 [CmdletBinding()]
 param(
@@ -40,6 +41,7 @@ function Show-PublishUsage {
 用法：pwsh -File scripts/publish.ps1 [vX.Y.Z]
 
 不传版本号时，脚本会提示输入。直接回车将使用上一个发布标签的下一 patch 版本。
+Docker 构建自动检测 Windows 7890 代理，生成的镜像运行时默认直连。
 '@
 }
 
