@@ -1,8 +1,10 @@
-﻿using log4net;
+using log4net;
 using Microsoft.EntityFrameworkCore;
+using UzonMail.DB.SQL.Core.EmailReceiving;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.DB.SQL.Core.EmailSending;
 using UzonMail.DB.SQL.Core.Files;
+using UzonMail.DB.SQL.Core.MailConversations;
 using UzonMail.DB.SQL.Core.Organization;
 using UzonMail.DB.SQL.Core.Permission;
 using UzonMail.DB.SQL.Core.Settings;
@@ -49,19 +51,54 @@ namespace UzonMail.DB.SQL
         public DbSet<FileReader> FileReaders { get; set; }
 
         public DbSet<EmailGroup> EmailGroups { get; set; }
+        public DbSet<EmailAccount> EmailAccounts { get; set; }
+        public DbSet<SenderAccount> SenderAccounts { get; set; }
+        public DbSet<SenderAccountSmtpCredential> SenderAccountSmtpCredentials { get; set; }
+        public DbSet<EmailAccountOAuthCredential> EmailAccountOAuthCredentials { get; set; }
+        public DbSet<RecipientContact> RecipientContacts { get; set; }
         public DbSet<EmailTemplate> EmailTemplates { get; set; }
-        public DbSet<Inbox> Inboxes { get; set; }
-        public DbSet<Outbox> Outboxes { get; set; }
-
         public DbSet<SendingGroup> SendingGroups { get; set; }
         public DbSet<SendingItem> SendingItems { get; set; }
-        public DbSet<SendingItemInbox> SendingItemInboxes { get; set; }
+        public DbSet<SendingItemRecipient> SendingItemRecipients { get; set; }
+
+        public DbSet<ReceivingAccount> ReceivingAccounts { get; set; }
+        public DbSet<ReceivingAccountImapCredential> ReceivingAccountImapCredentials { get; set; }
+        public DbSet<RecipientSuppression> RecipientSuppressions { get; set; }
+        public DbSet<ImapMailbox> ImapMailboxes { get; set; }
+        public DbSet<ImapMailboxSyncCheckpoint> ImapMailboxSyncCheckpoints { get; set; }
+        public DbSet<ImapSyncRun> ImapSyncRuns { get; set; }
+        public DbSet<ImapMailboxSyncRun> ImapMailboxSyncRuns { get; set; }
+        public DbSet<ImapSyncCommand> ImapSyncCommands { get; set; }
+        public DbSet<IncomingMailMessage> IncomingMailMessages { get; set; }
+        public DbSet<IncomingMailLocation> IncomingMailLocations { get; set; }
+        public DbSet<IncomingMailAddress> IncomingMailAddresses { get; set; }
+        public DbSet<IncomingMailReference> IncomingMailReferences { get; set; }
+        public DbSet<IncomingMailKeyword> IncomingMailKeywords { get; set; }
+        public DbSet<IncomingMailMimePart> IncomingMailMimeParts { get; set; }
+        public DbSet<IncomingMailSendingItemLink> IncomingMailSendingItemLinks { get; set; }
+        public DbSet<IncomingMailAnalysis> IncomingMailAnalyses { get; set; }
+        public DbSet<IncomingMailAnalysisClassification> IncomingMailAnalysisClassifications { get; set; }
+        public DbSet<IncomingMailCurrentClassification> IncomingMailCurrentClassifications { get; set; }
+        public DbSet<IncomingMailDeliveryStatus> IncomingMailDeliveryStatuses { get; set; }
+        public DbSet<IncomingMailFeedbackReport> IncomingMailFeedbackReports { get; set; }
+        public DbSet<IncomingMailClassificationEvidence> IncomingMailClassificationEvidences { get; set; }
+        public DbSet<IncomingMailAuditEvent> IncomingMailAuditEvents { get; set; }
+
+        public DbSet<MailContact> MailContacts { get; set; }
+        public DbSet<MailTag> MailTags { get; set; }
+        public DbSet<MailContactTag> MailContactTags { get; set; }
+        public DbSet<MailConversation> MailConversations { get; set; }
+        public DbSet<MailConversationCategory> MailConversationCategories { get; set; }
+        public DbSet<MailConversationCategoryTag> MailConversationCategoryTags { get; set; }
+        public DbSet<MailConversationParticipant> MailConversationParticipants { get; set; }
+        public DbSet<MailConversationMessage> MailConversationMessages { get; set; }
 
         public DbSet<AppSetting> AppSettings { get; set; }
         public DbSet<Proxy> Proxies { get; set; }
 
         // 设置相关
         public DbSet<SmtpInfo> SmtpInfos { get; set; }
+        public DbSet<ImapInfo> ImapInfos { get; set; }
         #endregion
 
         #region 测试
@@ -78,6 +115,9 @@ namespace UzonMail.DB.SQL
         /// <returns></returns>
         public async Task<T> RunTransaction<T>(Func<SqlContext, Task<T>> func)
         {
+            if (Database.CurrentTransaction is not null)
+                return await func(this);
+
             using var transaction = await Database.BeginTransactionAsync();
             try
             {

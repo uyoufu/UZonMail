@@ -1,7 +1,7 @@
 services:
   uzon-mail-dev:
     container_name: uzon-mail-dev
-    image: node:20.11.0
+    image: node:24
     volumes:
       - ./:/app/uzon-mail
     working_dir: /app/uzon-mail

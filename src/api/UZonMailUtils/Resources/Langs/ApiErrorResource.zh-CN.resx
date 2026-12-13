@@ -9,4 +9,5 @@
   <data name="ResourceNotFound" xml:space="preserve"><value>未找到所请求的资源</value></data>
   <data name="ValidationFailed" xml:space="preserve"><value>数据校验失败</value></data>
   <data name="OperationNotAllowed" xml:space="preserve"><value>当前操作不被允许</value></data>
+  <data name="RemoteMailMessageUnavailable" xml:space="preserve"><value>未能在服务器找到这封邮件</value></data>
 </root>

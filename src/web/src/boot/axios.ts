@@ -1,4 +1,4 @@
-import { defineBoot } from '#q-app/wrappers'
+import { defineBoot } from '#q-app'
 import type { AxiosInstance } from 'axios';
 import axios from 'axios'
 

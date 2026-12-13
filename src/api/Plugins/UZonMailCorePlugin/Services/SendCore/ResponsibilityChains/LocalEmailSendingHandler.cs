@@ -4,6 +4,7 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using log4net;
 using MimeKit;
+using MimeKit.Utils;
 using UzonMail.CorePlugin.Services.EmailDecorator;
 using UzonMail.CorePlugin.Services.EmailDecorator.Interfaces;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
@@ -65,13 +66,13 @@ public sealed class LocalEmailSendingHandler(
 
         var message = await CreateMimeMessageAsync(context, currentAttempt.PreparedItem);
         var transport = sendersManager.GetEmailSender(
-            currentAttempt.PreparedItem.Outbox.OutboxType
+            currentAttempt.PreparedItem.SenderAccount.SendingProtocol
         );
         var result = await transport.SendAsync(context, message);
         context.TransportResult = result;
 
-        if (result.FailureKind == SendFailureKind.OutboxPermanent)
-            currentAttempt.PreparedItem.Outbox.MarkInvalid(result.Message);
+        if (result.FailureKind == SendFailureKind.SenderAccountPermanent)
+            currentAttempt.PreparedItem.SenderAccount.MarkInvalid(result.Message);
 
         return result switch
         {
@@ -87,9 +88,9 @@ public sealed class LocalEmailSendingHandler(
     )
     {
         var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(item.Outbox.Name, item.Outbox.Email));
+        message.From.Add(new MailboxAddress(item.SenderAccount.Name, item.SenderAccount.Email));
         message.To.AddRange(
-            item.Inboxes.Where(x => !string.IsNullOrEmpty(x.Email))
+            item.Recipients.Where(x => !string.IsNullOrEmpty(x.Email))
                 .Select(x => new MailboxAddress(x.Name, x.Email))
         );
         message.Cc.AddRange(
@@ -102,6 +103,19 @@ public sealed class LocalEmailSendingHandler(
         );
         message.ReplyTo.AddRange(item.ReplyToEmails.Select(x => new MailboxAddress(x, x)));
         message.Subject = item.Subject;
+        message.MessageId = string.IsNullOrWhiteSpace(item.SourceItem.InternetMessageId)
+            ? MimeUtils.GenerateMessageId()
+            : item.SourceItem.InternetMessageId;
+        item.SourceItem.InternetMessageId = message.MessageId;
+        item.SourceItem.InternetMessageIdKey = message.MessageId.Trim().ToLowerInvariant();
+
+        if (!string.IsNullOrWhiteSpace(item.SourceItem.InReplyToInternetMessageId))
+            message.InReplyTo = item.SourceItem.InReplyToInternetMessageId;
+        foreach (var referenceMessageId in item.SourceItem.ReferenceInternetMessageIds)
+        {
+            if (!string.IsNullOrWhiteSpace(referenceMessageId))
+                message.References.Add(referenceMessageId);
+        }
 
         message.Body = CreateMessageBody(item.HtmlBody, item.Attachments);
 
@@ -109,7 +123,7 @@ public sealed class LocalEmailSendingHandler(
             item.SendingSetting,
             item.SourceItem,
             item.Variables,
-            item.Outbox.Outbox,
+            item.SenderAccount.SenderAccount,
             item.Subject,
             item.HtmlBody
         );

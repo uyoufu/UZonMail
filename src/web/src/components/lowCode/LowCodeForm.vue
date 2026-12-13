@@ -1,5 +1,5 @@
 <template>
-  <div class="low-code_form-container" @keydown.enter="onEnterKeyPress">
+  <div class="low-code_form-container q-pt-sm" @keydown.enter="onEnterKeyPress">
     <div class="q-py-xs q-px-xs row justify-start items-center" :class="getContainerClass()">
       <template v-for="field in validFields" :key="field.name">
         <q-input v-if="isMatchedType(field, commonInputTypes)" outlined class="q-mb-sm low-code__field q-px-xs"
@@ -84,9 +84,9 @@
 <script lang="ts" setup>
 import dayjs from 'dayjs'
 
-import CommonBtn from '../quasarWrapper/buttons/CommonBtn.vue'
-import OkBtn from 'src/components/quasarWrapper/buttons/OkBtn.vue'
-import CancelBtn from 'src/components/quasarWrapper/buttons/CancelBtn.vue'
+import CommonBtn from '../buttons/CommonBtn.vue'
+import OkBtn from 'src/components/buttons/OkBtn.vue'
+import CancelBtn from 'src/components/buttons/CancelBtn.vue'
 import AsyncTooltip from 'src/components/asyncTooltip/AsyncTooltip.vue'
 import PasswordInput from '../passwordInput/PasswordInput.vue'
 

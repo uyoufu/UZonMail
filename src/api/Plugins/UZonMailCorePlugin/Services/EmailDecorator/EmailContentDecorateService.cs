@@ -16,12 +16,17 @@ namespace UzonMail.CorePlugin.Services.EmailDecorator
         /// <param name="decoratorParams"></param>
         /// <param name="content"></param>
         /// <returns></returns>
-        public async Task<string> Decorate(IContentDecoratorParams decoratorParams, string content)
+        public async Task<string> Decorate(
+            IContentDecoratorParams decoratorParams,
+            string content,
+            bool resolveVariables = true
+        )
         {
             var decorators = serviceProvider.GetServices<IContentDecroator>().OrderBy(x => x.Order);
             foreach (var decorator in decorators)
             {
-                content = await decorator.StartDecorating(decoratorParams, content);
+                if (resolveVariables || decorator is not IVariableResolver)
+                    content = await decorator.StartDecorating(decoratorParams, content);
             }
             return content;
         }

@@ -5,6 +5,49 @@ description: This page contains all historical releases of UzonMail. UzonMail is
 permalink: /en/downloads
 ---
 
+## 0.24.0
+
+> Release Date: 2026-12-13
+
+### New Features
+
+1. Added a unified email account management page for configuring sending and receiving capabilities under one account.
+2. Added an inbox with IMAP synchronization for Inbox and Sent folders, conversation views, address search, message composition, replies, and deletion.
+3. Added conversation categories, tags, priorities, pinning, muting, remarks, and unread state management, with category and tag search and incoming-mail mute rules.
+4. Added desktop notifications for incoming mail, with navigation to the relevant conversation, deep links, and restoration of the inbox view state.
+5. Added attachment downloads, message header and delivery route details, navigation between related messages, and selection-based quoting.
+6. Added reply templates with search, a dedicated preview dialog, and editable placeholder variables.
+7. Added offline license activation, signing, and verification, and improved the administrator license management interface.
+
+### Improvements
+
+1. Simplified email account setup with automatic SMTP/IMAP parameter inference, shared login credentials for new Basic accounts, email-address fallback when the login name is blank, and support for IMAP-only configuration. Existing connection settings are prefilled when editing accounts.
+2. Localized email account import/export columns to the current interface language. Added row-level validation, detailed errors, import progress, and support for proxy, daily limit, reply-to, and retention fields.
+3. Improved conversation timelines with paginated history, virtual scrolling, message previews, and automatic retrieval of missing server history when scrolling beyond locally stored messages.
+4. Improved replying with recipient previews for Reply and Reply All, drafts saved per target message, a collapsible composer, navigation to quoted messages, and reply progress shown on the target message.
+5. Refined inbox context menus, message actions, and narrow-pane navigation. Improved dialog close controls and preserved the selected receiving account.
+6. Added a draggable category pane divider in the file manager and preserved its width when collapsing and restoring the pane.
+7. Removed the todo module.
+
+### Bug Fixes
+
+1. Fixed sending to use the latest sender reply-to addresses, falling back to global settings when the sender has none configured.
+2. Fixed retrieval of IMAP messages affected by changed server identifiers or stale locations. Message body loading failures now show localized errors and support retrying.
+3. Fixed reply recipient validation to prevent invalid or incorrectly split recipient lists.
+4. Fixed inbox workspace height and responsive layout issues, stabilized reply editor height while typing and pasting, and reset its expanded state when switching conversations.
+5. Fixed the offline activation endpoint and request parameters, including the product identifier, and corrected license update request parameters.
+6. Improved updater installation handling for temporary file locks by retrying file replacement.
+
+### Downloads
+
+[uzonmail-desktop-win-x64-0.24.0.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.0.0.zip)
+
+[uzonmail-service-win-x64-0.24.0.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.0.0.zip)
+
+[uzonmail-service-linux-x64-0.24.0.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.0.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.23.6
 
 > Release Date: 2026-08-17

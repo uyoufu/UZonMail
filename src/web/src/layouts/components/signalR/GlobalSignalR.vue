@@ -67,6 +67,8 @@ async function showSendingGroupDetail (sendingGroupInfo: IRunningSendingGroup) {
 // 注册消息
 import { useNotifyRegister } from './notifyFromServer'
 useNotifyRegister()
+import { useInboxDesktopNotifications } from './useInboxDesktopNotifications'
+useInboxDesktopNotifications()
 
 // 注册进度回调
 import { subscribeOne } from 'src/signalR/signalR'

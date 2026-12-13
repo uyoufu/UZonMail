@@ -78,6 +78,10 @@ export default class HttpClient {
     axiosInstance.interceptors.response.use(async (response) => {
       // 有可能后端返回的是流
       if (this.isBinaryResponse(response)) return response
+      if (response.config.responseType === 'blob' && response.data instanceof Blob
+        && response.data.type.includes('application/json')) {
+        response.data = JSON.parse(await response.data.text())
+      }
 
       if (!this.isResponseData(response.data)) {
         const invalidResponseError = new HttpClientError(
@@ -111,7 +115,7 @@ export default class HttpClient {
       // 当 response.status 不是 200 时触发
       async (error) => {
         const requestError = this.normalizeRequestError(error)
-        logger.error('[HttpClient] Response error:', requestError)
+        logger.error('[HttpClient] Response error:', requestError.code)
         const config = axios.isAxiosError(error)
           ? error.config as IAxiosRequestConfig | undefined
           : undefined

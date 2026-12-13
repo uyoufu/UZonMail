@@ -4,11 +4,18 @@
 
 .DESCRIPTION
 发布步骤在同一 PowerShell 进程内组合现有脚本，使版本文件回滚由此入口统一负责。
+Docker 构建自动探测 Windows 7890 HTTP 代理，可连接时仅用于构建依赖安装，否则直连。
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
     [string]$Version,
+
+    [ValidateSet('Codex', 'OpenCode')]
+    [string]$ReleaseNotesProvider = 'Codex',
+
+    [ValidateRange(1, 3600)]
+    [int]$ReleaseNotesTimeoutSeconds = 600,
 
     [switch]$Help
 )
@@ -38,8 +45,11 @@ function Show-PublishUsage {
     #>
     Write-Host @'
 用法：pwsh -File scripts/publish.ps1 [vX.Y.Z]
+可选：-ReleaseNotesProvider Codex|OpenCode（默认 Codex）
+      -ReleaseNotesTimeoutSeconds 600（范围 1–3600 秒）
 
 不传版本号时，脚本会提示输入。直接回车将使用上一个发布标签的下一 patch 版本。
+Docker 构建自动检测 Windows 7890 代理，生成的镜像运行时默认直连。
 '@
 }
 
@@ -228,6 +238,99 @@ function Restore-UncommittedVersionUpdate {
     & git restore --source=HEAD -- $VersionSourcePaths 2>$null | Out-Null
 }
 
+function Sync-PublishRepository {
+    <# .SYNOPSIS
+    同步发布分支和标签并校验工作区。
+    #>
+    & git remote get-url $OriginRemoteName | Out-Null
+    Assert-PublishGitSuccess -Step "检查 $OriginRemoteName 远程仓库"
+    & git fetch --tags $OriginRemoteName
+    Assert-PublishGitSuccess -Step '同步远程版本标签'
+    Assert-PublishWorktreeClean
+    & git switch $ReleaseBranch
+    Assert-PublishGitSuccess -Step "切换到 $ReleaseBranch 分支"
+    & git pull --ff-only $OriginRemoteName $ReleaseBranch
+    Assert-PublishGitSuccess -Step "同步 $ReleaseBranch 分支"
+    Assert-PublishWorktreeClean
+}
+
+function Resolve-PublishVersion {
+    param([string]$RequestedVersion, [string]$previousVersion)
+    $defaultVersion = Get-NextPatchVersion -NormalizedVersion $previousVersion
+    if ([string]::IsNullOrWhiteSpace($RequestedVersion)) {
+        $versionInput = Read-Host "请输入本次版本号（直接回车使用 $defaultVersion）"
+        if ([string]::IsNullOrWhiteSpace($versionInput)) {
+            $releaseVersion = $defaultVersion
+            Write-Host "使用默认版本号：$releaseVersion"
+        }
+        else {
+            $releaseVersion = Get-NormalizedReleaseVersion -InputVersion $versionInput
+            Write-Host "使用输入的版本号：$releaseVersion"
+        }
+    }
+    else {
+        $releaseVersion = Get-NormalizedReleaseVersion -InputVersion $RequestedVersion
+        Write-Host "使用命令行指定的版本号：$releaseVersion"
+    }
+
+    if (-not (Test-IsReleaseVersionGreaterThan -CandidateVersion $releaseVersion -ReferenceVersion $previousVersion)) {
+        throw "发布版本必须高于上一个版本 $previousVersion"
+    }
+
+    & git rev-parse -q --verify "refs/tags/$VersionTagPrefix$releaseVersion" *> $null
+    if ($LASTEXITCODE -eq 0) {
+        throw "标签 $VersionTagPrefix$releaseVersion 已存在"
+    }
+    if ($LASTEXITCODE -ne 1) {
+        throw "检查标签 $VersionTagPrefix$releaseVersion 是否存在失败，已中止"
+    }
+
+    return $releaseVersion
+}
+
+function Commit-PublishVersion {
+    param([string]$releaseVersion)
+    & git diff --quiet -- $VersionSourcePaths
+    if ($LASTEXITCODE -eq 1) {
+        & git add -- $VersionSourcePaths
+        Assert-PublishGitSuccess -Step '暂存版本文件'
+        $fullVersion = "$releaseVersion.0"
+        & git commit -m "Build: Bump version to $fullVersion"
+        Assert-PublishGitSuccess -Step '提交版本文件'
+    }
+    elseif ($LASTEXITCODE -ne 0) {
+        throw '检查版本文件变更失败，已中止'
+    }
+}
+
+function Complete-PublishRelease {
+    <# .SYNOPSIS
+    发布文档后返回发布分支，将版本标签明确指向发布分支提交。
+    #>
+    param([string]$releaseVersion)
+    & $VersionDocumentScriptPath -Version $releaseVersion -ReleaseNotesProvider $ReleaseNotesProvider -ReleaseNotesTimeoutSeconds $ReleaseNotesTimeoutSeconds
+    & git switch $ReleaseBranch
+    Assert-PublishGitSuccess -Step "返回 $ReleaseBranch 分支"
+    & git push $OriginRemoteName $ReleaseBranch
+    Assert-PublishGitSuccess -Step "推送 $ReleaseBranch 分支"
+    & git tag "$VersionTagPrefix$releaseVersion" $ReleaseBranch
+    Assert-PublishGitSuccess -Step '创建发布版本标签'
+    & git push $OriginRemoteName "$VersionTagPrefix$releaseVersion"
+    Assert-PublishGitSuccess -Step '推送发布版本标签'
+}
+
+function Get-PublishRepositoryRoot {
+    <# .SYNOPSIS
+    获取并校验当前 Git 仓库根目录。
+    #>
+    $repositoryRootOutput = @(& git rev-parse --show-toplevel)
+    Assert-PublishGitSuccess -Step '获取 Git 仓库根目录'
+    if ($repositoryRootOutput.Count -ne 1 -or [string]::IsNullOrWhiteSpace($repositoryRootOutput[0])) {
+        throw '无法解析 Git 仓库根目录'
+    }
+    return $repositoryRootOutput[0].Trim()
+}
+
 function Invoke-PublishRelease {
     <#
     .SYNOPSIS
@@ -238,93 +341,38 @@ function Invoke-PublishRelease {
     )
 
     $hasCommittedVersionUpdate = $false
+    $hasStartedVersionUpdate = $false
     $hasCompletedPublish = $false
     $hasEnteredRepositoryRoot = $false
     try {
         Assert-PublishCommandExists -CommandName 'git'
 
-        $repositoryRootOutput = @(& git rev-parse --show-toplevel)
-        Assert-PublishGitSuccess -Step '获取 Git 仓库根目录'
-        if ($repositoryRootOutput.Count -ne 1 -or [string]::IsNullOrWhiteSpace($repositoryRootOutput[0])) {
-            throw '无法解析 Git 仓库根目录'
-        }
-        $repositoryRoot = $repositoryRootOutput[0].Trim()
+        $repositoryRoot = Get-PublishRepositoryRoot
         Push-Location -LiteralPath $repositoryRoot
         $hasEnteredRepositoryRoot = $true
 
-        & git remote get-url $OriginRemoteName | Out-Null
-        Assert-PublishGitSuccess -Step "检查 $OriginRemoteName 远程仓库"
-        & git fetch --tags $OriginRemoteName
-        Assert-PublishGitSuccess -Step '同步远程版本标签'
-        Assert-PublishWorktreeClean
-        & git switch $ReleaseBranch
-        Assert-PublishGitSuccess -Step "切换到 $ReleaseBranch 分支"
-        & git pull --ff-only $OriginRemoteName $ReleaseBranch
-        Assert-PublishGitSuccess -Step "同步 $ReleaseBranch 分支"
-        Assert-PublishWorktreeClean
+        Sync-PublishRepository
 
         $previousVersionTag = Get-PreviousReleaseVersionTag
         $previousVersion = $previousVersionTag.Substring($VersionTagPrefix.Length)
-        $defaultVersion = Get-NextPatchVersion -NormalizedVersion $previousVersion
-        if ([string]::IsNullOrWhiteSpace($RequestedVersion)) {
-            $versionInput = Read-Host "请输入本次版本号（直接回车使用 $defaultVersion）"
-            if ([string]::IsNullOrWhiteSpace($versionInput)) {
-                $releaseVersion = $defaultVersion
-                Write-Host "使用默认版本号：$releaseVersion"
-            }
-            else {
-                $releaseVersion = Get-NormalizedReleaseVersion -InputVersion $versionInput
-                Write-Host "使用输入的版本号：$releaseVersion"
-            }
-        }
-        else {
-            $releaseVersion = Get-NormalizedReleaseVersion -InputVersion $RequestedVersion
-            Write-Host "使用命令行指定的版本号：$releaseVersion"
-        }
+        $releaseVersion = Resolve-PublishVersion $RequestedVersion $previousVersion
 
-        if (-not (Test-IsReleaseVersionGreaterThan -CandidateVersion $releaseVersion -ReferenceVersion $previousVersion)) {
-            throw "发布版本必须高于上一个版本 $previousVersion"
-        }
-
-        & git rev-parse -q --verify "refs/tags/$VersionTagPrefix$releaseVersion" *> $null
-        if ($LASTEXITCODE -eq 0) {
-            throw "标签 $VersionTagPrefix$releaseVersion 已存在"
-        }
-        if ($LASTEXITCODE -ne 1) {
-            throw "检查标签 $VersionTagPrefix$releaseVersion 是否存在失败，已中止"
-        }
-
+        $hasStartedVersionUpdate = $true
         & $VersionUpdateScriptPath -Version $releaseVersion -RepositoryRoot $repositoryRoot
         Assert-OnlyVersionFilesAreModified
         & $BuildScriptPath -Target All -PushDockerImage -UploadArtifacts
         Assert-OnlyVersionFilesAreModified
 
-        & git diff --quiet -- $VersionSourcePaths
-        if ($LASTEXITCODE -eq 1) {
-            & git add -- $VersionSourcePaths
-            Assert-PublishGitSuccess -Step '暂存版本文件'
-            $fullVersion = "$releaseVersion.0"
-            & git commit -m "Build: Bump version to $fullVersion"
-            Assert-PublishGitSuccess -Step '提交版本文件'
-        }
-        elseif ($LASTEXITCODE -ne 0) {
-            throw '检查版本文件变更失败，已中止'
-        }
+        Commit-PublishVersion $releaseVersion
         $hasCommittedVersionUpdate = $true
 
-        & $VersionDocumentScriptPath -Version $releaseVersion
-        & git push $OriginRemoteName $ReleaseBranch
-        Assert-PublishGitSuccess -Step "推送 $ReleaseBranch 分支"
-        & git tag "$VersionTagPrefix$releaseVersion"
-        Assert-PublishGitSuccess -Step '创建发布版本标签'
-        & git push $OriginRemoteName "$VersionTagPrefix$releaseVersion"
-        Assert-PublishGitSuccess -Step '推送发布版本标签'
+        Complete-PublishRelease $releaseVersion
 
         $hasCompletedPublish = $true
         Write-Host "发布完成：$releaseVersion"
     }
     finally {
-        if (-not $hasCompletedPublish -and -not $hasCommittedVersionUpdate -and $hasEnteredRepositoryRoot) {
+        if (-not $hasCompletedPublish -and -not $hasCommittedVersionUpdate -and $hasStartedVersionUpdate) {
             Restore-UncommittedVersionUpdate
         }
         if ($hasEnteredRepositoryRoot) {
@@ -339,6 +387,8 @@ if ($Help) {
 }
 
 try {
+    Import-Module (Join-Path $PSScriptRoot 'internal/UzonMail.ReleaseNotes.psm1')
+    Assert-ReleaseNotesProvider -Provider $ReleaseNotesProvider
     Invoke-PublishRelease -RequestedVersion $Version
 }
 catch {

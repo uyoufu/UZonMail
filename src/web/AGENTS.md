@@ -10,7 +10,7 @@
 
 - `api/` 存放 HTTP 客户端
 - `boot/` 初始化应用服务
-- `components/` 存放跨页面或全局复用的 UI
+- `components/` 存放跨页面或全局复用的组件
 - `compositions/` 存放跨页面或全局复用的 Vue 3 组合式 API
 - `layouts/` 定义页面外壳
 - `pages/` 存放路由级页面，页面私有组件和 composable 默认随页面放置
@@ -19,10 +19,9 @@
 - `utils/` 存放共享工具
 - `public/` 存放静态资源
 - `assets/` 存放源码资源，如图片、字体等
-- `tests/` 存放测试代码
-- `tests/vitest/` 存放 Vitest 测试代码
-- `tests/cypress/` 存放 Cypress 端到端测试代码
-- `tests/components/` 存放组件测试规格
+- `test/vitest/` 存放 Vitest 测试和辅助代码
+- `test/playwright/` 存放 Playwright 端到端测试和辅助代码
+- `test/cypress/` 存放 Cypress 组件测试的辅助代码，组件规格随源码放置
 
 **模块组织**
 
@@ -92,20 +91,28 @@ export function useReportContextMenu() {
 - 同类逻辑重复出现两次及以上时，提取为工具函数或 composable
 - 若单个组件的职责多于 3 个时，应将其拆分为多个 composable
 - 页面中的右键菜单应在单独的 composable 中实现
+- vue 中使用 SFC 组件提升可读性，不要使用 JSX 或者字符串模板
+- 分状态显示时，优先将每个状态拆分为单独的组件，精简父组件的逻辑
 
 ## 组件复用
 
 1. 通用表格展示先读取 src/components/tableComponents/README.md，再以 src/components/tableComponents/tableExample.vue 为初始化模板，复用 src/compositions/qTableUtils
-2. 右键菜单组件，读取 src/components/contextMenu/README.md 使用说明进行复用
+2. 右键或者弹出菜单，读取 src/components/contextMenu/README.md 使用说明进行复用
 3. 若要使用弹窗，读取 src/components/lowCode/README.md 使用说明进行复用
-4. 对于按钮，优先复用 `src/web/src/components/quasarWrapper/buttons/` 下实际存在的语义按钮组件；没有合适的语义按钮时使用 `CommonBtn`，不要在页面中直接新增 `q-btn`。
+4. 对于按钮，优先复用 `src/web/src/components/buttons/` 下实际存在的语义按钮组件；没有合适的语义按钮时使用 `CommonBtn`，不要在页面中直接新增 `q-btn`。
 5. 将既有 `q-btn` 重构为 `CommonBtn` 时，若按钮内包含 `q-tooltip`，删除嵌套的 `q-tooltip`，并将提示内容通过 `CommonBtn` 的 `:tooltip` 属性传入。
-6. `src/web/src/components/quasarWrapper/buttons/` 下的按钮组件已自动注册，在模板中直接使用，不需要手动导入。
+6. `src/web/src/components/buttons/` 下的按钮组件已自动注册，在模板中直接使用，不需要手动导入。
 7. `src/web/src/pages/login/loginIndex.vue` 中的登录按钮是保留原 `q-btn` 实现的明确例外。
+8. 在开发功能时，优先复用 src/components/ 目录下的既有组件
+9. 可跨页面复用的组件抽象到 src/components/ 目录下，对于页面内多次重复的组件，抽象到页面私有组件目录下
 
 ## Quasar 组件使用
 
-1. 采用 dense 样式，提高布局密度。 `<q-select dense options-dense>` q-select 需要同步设置 `options-dense`
+- 采用 `dense` 样式，提高布局密度。 `<q-select dense options-dense>` q-select 需要同步设置 `options-dense`
+- 边框采用 `outlined` 样式
+- 避免在组件中使用 `q-separator`，而是使用 `q-mb-sm` 类，以保持一致的间距
+- input 组件应设置 `hide-bottom-space` 类，以避免底部 hint 始终占位
+- 优先使用 `./quasar-css-helper.md` 帮助类来调整样式
 
 ## 通用工具函数
 
@@ -126,7 +133,10 @@ export function useReportContextMenu() {
 - 表单弹窗优先使用 `src/components/lowCode`
 - 长耗时操作使用 `notifyUntil` 包裹，以提供执行进度反馈
 - 优先使用 `src/utils/dialog.ts` 中的提示工具，尤其是 `notifySuccess`、`notifyError`、`notifyWarning` 和 `confirmOperation`
-- 需要原生 q-dialog 的复杂交互时, 使用 `src/components/quasarWrapper/PopupDialogExample.vue` 模板定义成页面私有组件，然后在独立的composable 组件中调用 `showComponentDialog` 函数显示弹窗。
+- 需要原生 q-dialog 的复杂交互时, 使用 `src/components/lowCode/PopupDialogExample.vue` 模板定义成页面私有组件，然后在独立的 composable 组件中调用 `showComponentDialog` 函数显示弹窗
+- 禁止在组件上使用 `v-model=` 来控制弹窗的显示与隐藏，而应使用 `showComponentDialog` 函数来显示弹窗
+- 所有窗体的标题栏应复用 src/components/windowLike/TitleBar.vue
+- 窗体内容应具备 `q-pa-sm` 类，以保持一致的内边距
 
 ## 组合式 API
 
@@ -141,7 +151,7 @@ export function useReportContextMenu() {
 - 组件事件和动作处理函数使用 `on` 前缀
 - 命名应直接表达意图，方便项目级检索
 
-## 样式
+## UI 风格要求
 
 - 总体风格为卡片式、响应式、无边框的视觉设计
 - 优先使用 flex 布局
@@ -166,6 +176,10 @@ export function useReportContextMenu() {
 
 项目本地组件、业务 composable、工具函数、API 方法和 store 实例仍应按实际路径显式导入，除非已在 `quasar.config.ts` 中加入对应的自动导入规则。
 
+## vue 响应式
+
+- 禁止使用 `reactive` 函数，使用 `ref` 代替
+
 ## 国际化与多语言
 
 - 使用 src\i18n\helpers.ts 中的 t 函数进行多语言翻译
@@ -175,6 +189,7 @@ export function useReportContextMenu() {
 - 批量更新： `bun run i18n:upsert -- --pair loginPage.title "标题" "Title" --pair loginPage.subtitle "副标题" "Subtitle"`，每个 `--pair` 的参数顺序固定为 key、中文、英文
 - 批量删除：`bun run i18n:upsert -- --delete loginPage.title --delete loginPage.subtitle`，不存在的 key 会被忽略，`--delete` 不与新增或更新参数混用
 - 对于 q-table 中的 columns 定义，使用 computed 函数返回，以支持多语言切换
+- 在定义多语言时，对于特殊符号：`{,},@,$,|` 需要使用 Literal interpolation 方式来定义，如 `{address: "{account}{'@'}{domain}"}`
 
 ## 构建、测试与开发命令
 
@@ -185,20 +200,24 @@ export function useReportContextMenu() {
 - `bun run typecheck`：检查 TypeScript 编译诊断。
 - `bun run test:unit`：以监听模式运行 Vitest。
 - `bun run test:unit:ci`：为 CI 单次运行 Vitest。
-- `bun run test:e2e:ci`：启动应用并运行 Cypress 端到端测试。
 - `bun run test:component:ci`：运行 Cypress 组件测试。
 
 ## 代码风格与命名约定
 
 遵循现有 Vue 单文件组件和 TypeScript 风格。Prettier 配置为不使用分号、使用单引号、`printWidth: 120`、不使用尾随逗号，并为箭头函数参数添加括号。ESLint 强制执行 Vue、Quasar 和 TypeScript 推荐规则，包括 TypeScript 类型使用 type-only import。文件、函数和 ref 使用描述性业务命名；布尔值优先使用 `is*`、`has*` 或 `should*`，事件回调使用 `on*`，例如 `onCancelClick`。
 
-## 测试规范
+## 项目测试
 
-单元测试使用 Vitest，端到端或组件行为测试使用 Cypress。Vitest 匹配 `src/**/*.vitest.{test,spec}.*` 和 `test/vitest/__tests__/**/*.{test,spec}.*`。Cypress 规格文件使用 `.cy.ts`。行为变更需要新增或更新聚焦的回归测试，并将 fixture 和 support 代码放在对应的 `test/cypress/` 或 `test/vitest/` 区域。
+单元测试使用 Vitest，组件测试使用 Cypress，端到端测试使用 Playwright Test。Vitest 匹配 `src/**/*.vitest.{test,spec}.*`、`test/vitest/__tests__/**/*.{test,spec}.*` 和仓库根目录 `tests/UzonMail.Web/` 下的测试。Cypress 组件规格放在 `src/` 下，使用 `.cy.ts`。Playwright 规格放在 `test/playwright/` 下，使用 `.spec.ts`。行为变更需要新增或更新聚焦的回归测试，辅助代码放在对应工具的测试目录。
 
-## 提交与 Pull Request 规范
+## 端到端（E2E）测试
 
-近期提交历史使用简短的祈使句主题，并带有 `feat:`、`refactor:`、`Docs:`、`Build:`、`Chore:` 等前缀。保持提交聚焦，必要时说明受影响的模块。Pull Request 应包含简洁的变更摘要、关联 issue 或任务、测试结果，以及可见 UI 变更的截图或录屏。
+- 常规改动按需运行类型检查、单元测试或构建。关键交互、布局风险、真实接口联调、其他检查难以确认的问题或用户明确要求时，做实际页面测试，仅覆盖受影响场景。
+- 前端的启动、重启和关闭由用户负责。测试只连接已运行的前端。
+- 后端健康且代码未修改时直接复用。后端不可用或代码有修改时，在仓库根目录运行 `pwsh -NoProfile -File ./scripts/debug-backend.ps1 refresh`。后端就绪后再运行依赖它的测试。启动失败时查看日志，成功启动的实例保留供调试。
+- 服务就绪后，在 `src/web` 运行 `bun run test:e2e` 进行有界面测试，或运行 `bun run test:e2e:ci` 进行无界面测试。用 `bun run test:e2e --grep "用例名称"` 验证特定场景。
+- 从 `test/playwright/support/fixtures.ts` 导入 `test`。登录后场景用 `authPage` 恢复真实 API 登录会话，直接请求 API 时可用 `authSession.token`。登录表单和匿名路由守卫场景用 `page`。凭据和会话仅用于测试进程和页面，避免出现在日志、报告或截图中。
+- 交互检查可使用 Playwright MCP。验证受影响的布局时检查桌面和窄窗口，截图等产物放在 `.quasar/` 下。
 
 ## 配置与安全说明
 

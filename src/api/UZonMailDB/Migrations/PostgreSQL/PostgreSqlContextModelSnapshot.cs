@@ -97,21 +97,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.ToTable("FileUsageSendingItem");
                 });
 
-            modelBuilder.Entity("OutboxSendingGroup", b =>
-                {
-                    b.Property<long>("OutboxesId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long>("SendingGroupId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("OutboxesId", "SendingGroupId");
-
-                    b.HasIndex("SendingGroupId");
-
-                    b.ToTable("OutboxSendingGroup");
-                });
-
             modelBuilder.Entity("PermissionCodeRole", b =>
                 {
                     b.Property<long>("PermissionCodesId")
@@ -140,6 +125,21 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.HasIndex("UserRolesId");
 
                     b.ToTable("RoleUserRoles");
+                });
+
+            modelBuilder.Entity("SenderAccountSendingGroup", b =>
+                {
+                    b.Property<long>("SenderAccountsId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SendingGroupId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("SenderAccountsId", "SendingGroupId");
+
+                    b.HasIndex("SendingGroupId");
+
+                    b.ToTable("SenderAccountSendingGroup");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Base.IdAndName", b =>
@@ -174,6 +174,1463 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.HasKey("Id");
 
                     b.ToTable("IdAndName");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attributes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("HierarchyDelimiter")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<long?>("HighestModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSubscribed")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSynchronizationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastSuccessfulSyncAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastSyncError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("LastSyncStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long?>("ParentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RemoteFullName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("RemoteMessageCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RemoteUnreadCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SpecialUse")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("UidNext")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("UidValidity")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId", "ReceivingAccountId");
+
+                    b.HasIndex("ReceivingAccountId", "IsSynchronizationEnabled");
+
+                    b.HasIndex("ReceivingAccountId", "RemoteFullName")
+                        .IsUnique();
+
+                    b.ToTable("ImapMailboxes", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailboxSyncCheckpoint", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ImapMailboxId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastCommittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("LastCommittedModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("LastCommittedUid")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("LastFullReconciliationAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("SynchronizationGeneration")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UidValidity")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImapMailboxId")
+                        .IsUnique();
+
+                    b.ToTable("ImapMailboxSyncCheckpoints", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailboxSyncRun", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("CheckpointAdvanced")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DownloadedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("EndCommittedModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("EndUid")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("ImapMailboxId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ImapSyncRunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LocationsCreated")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LocationsUpdated")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MessagesDiscovered")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("StartCommittedModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("StartUid")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImapMailboxId", "ReceivingAccountId");
+
+                    b.HasIndex("ImapSyncRunId", "ImapMailboxId")
+                        .IsUnique();
+
+                    b.HasIndex("ImapSyncRunId", "ReceivingAccountId");
+
+                    b.ToTable("ImapMailboxSyncRuns", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncCommand", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CommandType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DestinationMailboxId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ExpectedModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ExpectedUid")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ExpectedUidValidity")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("FlagMutationMode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long>("ImapMailboxId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("IncomingMailLocationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Keyword")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("RequestedFlags")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DestinationMailboxId", "ReceivingAccountId");
+
+                    b.HasIndex("ImapMailboxId", "IncomingMailLocationId");
+
+                    b.HasIndex("ImapMailboxId", "ReceivingAccountId");
+
+                    b.HasIndex("IncomingMailLocationId", "ReceivingAccountId");
+
+                    b.HasIndex("ReceivingAccountId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextAttemptAtUtc");
+
+                    b.ToTable("ImapSyncCommands", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncRun", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DownloadedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MailboxesAttempted")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MessageLocationsRemoved")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MessagesCreated")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MessagesDiscovered")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MessagesUpdated")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceivingAccountId", "StartedAtUtc");
+
+                    b.ToTable("ImapSyncRuns", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAddress", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AddressType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email");
+
+                    b.HasIndex("IncomingMailMessageId", "AddressType", "Position")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailAddresses", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AnalyzerVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("BounceType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("InputContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("ResultSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("SpamScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailMessageId", "StartedAtUtc");
+
+                    b.HasIndex("Status", "StartedAtUtc");
+
+                    b.ToTable("IncomingMailAnalyses", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysisClassification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Classification")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Confidence")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("IncomingMailAnalysisId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailAnalysisId", "Classification")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailAnalysisClassifications", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAuditEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ActorType")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ActorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ImapSyncCommandId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ImapSyncRunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("IncomingMailLocationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImapSyncCommandId", "ReceivingAccountId");
+
+                    b.HasIndex("ImapSyncRunId", "ReceivingAccountId");
+
+                    b.HasIndex("IncomingMailLocationId", "ReceivingAccountId");
+
+                    b.HasIndex("IncomingMailMessageId", "OccurredAtUtc");
+
+                    b.HasIndex("IncomingMailMessageId", "ReceivingAccountId");
+
+                    b.HasIndex("ReceivingAccountId", "OccurredAtUtc");
+
+                    b.ToTable("IncomingMailAuditEvents", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailClassificationEvidence", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("EvidenceType")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("IncomingMailAnalysisId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ValueSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailAnalysisId", "EvidenceType");
+
+                    b.ToTable("IncomingMailClassificationEvidences", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailCurrentClassification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AppliedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Classification")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Confidence")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("IncomingMailAnalysisId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailAnalysisId");
+
+                    b.HasIndex("Classification", "AppliedAtUtc");
+
+                    b.HasIndex("IncomingMailMessageId", "Classification")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailCurrentClassifications", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailDeliveryStatus", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Action")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DiagnosticCode")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("EnhancedStatusCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("FinalRecipient")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("FinalRecipientEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<long>("IncomingMailAnalysisId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MimePartPath")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("OriginalRecipient")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RemoteMta")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FinalRecipientEmail", "Action");
+
+                    b.HasIndex("IncomingMailAnalysisId", "MimePartPath", "Position")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailDeliveryStatuses", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailFeedbackReport", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FeedbackType")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("IncomingMailAnalysisId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MimePartPath")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("OriginalRecipient")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("OriginalRecipientEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ReportedDomain")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailAnalysisId")
+                        .IsUnique();
+
+                    b.HasIndex("OriginalRecipientEmail", "FeedbackType");
+
+                    b.ToTable("IncomingMailFeedbackReports", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailKeyword", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("IncomingMailLocationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Keyword")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailLocationId", "Keyword")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailKeywords", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("FirstSeenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Flags")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ImapMailboxId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPresentOnServer")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastSynchronizedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ModSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Uid")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UidValidity")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImapMailboxId", "ModSequence");
+
+                    b.HasIndex("ImapMailboxId", "ReceivingAccountId");
+
+                    b.HasIndex("IncomingMailMessageId", "ReceivingAccountId");
+
+                    b.HasIndex("ImapMailboxId", "IsPresentOnServer", "Uid");
+
+                    b.HasIndex("ImapMailboxId", "UidValidity", "Uid")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailLocations", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AnalysisSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("AttachmentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("BodyCachedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("BodyContentStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("BodyExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CachedHtmlBody")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CachedTextBody")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CurrentBounceType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CurrentClassificationUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CurrentPrimaryClassification")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("CurrentSpamScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("InlineResourceCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InternetMessageId")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("InternetMessageIdKey")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastAnalyzedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("PreviewText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SendingItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SendingItemId")
+                        .IsUnique();
+
+                    b.HasIndex("ReceivingAccountId", "ContentSha256")
+                        .IsUnique();
+
+                    b.HasIndex("ReceivingAccountId", "CurrentSpamScore");
+
+                    b.HasIndex("ReceivingAccountId", "InternetMessageIdKey");
+
+                    b.HasIndex("ReceivingAccountId", "ReceivedAtUtc");
+
+                    b.HasIndex("ReceivingAccountId", "BodyContentStatus", "ReceivedAtUtc");
+
+                    b.HasIndex("ReceivingAccountId", "CurrentBounceType", "ReceivedAtUtc");
+
+                    b.HasIndex("ReceivingAccountId", "CurrentPrimaryClassification", "ReceivedAtUtc");
+
+                    b.ToTable("IncomingMailMessages", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMimePart", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ContentDisposition")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ContentId")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeclaredSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DownloadedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FetchStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<long?>("FileUsageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastFetchError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("MediaType")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("MimePartPath")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("ParentMimePartPath")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("PartKind")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileUsageId");
+
+                    b.HasIndex("FetchStatus", "ExpiresAtUtc");
+
+                    b.HasIndex("IncomingMailMessageId", "MimePartPath")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailMimeParts", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailReference", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("InternetMessageId")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReferenceType")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InternetMessageId");
+
+                    b.HasIndex("IncomingMailMessageId", "ReferenceType", "Position")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailReferences", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailSendingItemLink", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Confidence")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LinkType")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MatchMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MatchReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ReviewedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SendingItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SendingItemRecipientId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SendingItemRecipientId");
+
+                    b.HasIndex("SendingItemId", "LinkType", "Status");
+
+                    b.HasIndex("IncomingMailMessageId", "SendingItemId", "SendingItemRecipientId", "LinkType")
+                        .IsUnique();
+
+                    b.ToTable("IncomingMailSendingItemLinks", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AuthenticationMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ContentRetentionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EmailAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastConnectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("LastSuccessfulSyncAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastSyncAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NextSyncAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Protocol")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmailAccountId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextSyncAtUtc");
+
+                    b.ToTable("ReceivingAccounts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReceivingAccounts_ProtocolAuthentication", "(\"Protocol\" = 0 AND \"AuthenticationMethod\" IN (0, 1)) OR (\"Protocol\" = 1 AND \"AuthenticationMethod\" = 1)");
+                        });
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccountImapCredential", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ConnectionSecurity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CredentialUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EncryptedPassword")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EncryptionKeyVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LoginName")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ReceivingAccountId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceivingAccountId")
+                        .IsUnique();
+
+                    b.ToTable("ReceivingAccountImapCredentials", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.RecipientSuppression", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReasonDetail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ReleasedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("SuppressedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Email")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "IsActive", "Email");
+
+                    b.ToTable("RecipientSuppressions", (string)null);
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.EmailAddress", b =>
@@ -233,15 +1690,8 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<string>("Data")
                         .HasColumnType("text");
 
-                    b.Property<string>("InboxGroups")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Inboxes")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("InboxesCount")
-                        .HasColumnType("integer");
+                    b.Property<Guid?>("InboxRequestId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -260,13 +1710,17 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasColumnType("text")
                         .HasColumnName("_id");
 
-                    b.Property<string>("OutboxGroups")
+                    b.PrimitiveCollection<string>("ProxyIds")
                         .HasColumnType("text");
 
-                    b.Property<int>("OutboxesCount")
+                    b.Property<string>("RecipientContactGroups")
+                        .HasColumnType("text");
+
+                    b.Property<int>("RecipientCount")
                         .HasColumnType("integer");
 
-                    b.PrimitiveCollection<string>("ProxyIds")
+                    b.Property<string>("Recipients")
+                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<DateTime?>("ResumeAtUtc")
@@ -280,6 +1734,12 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<DateTime>("SendStartDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SenderAccountCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SenderAccountGroups")
+                        .HasColumnType("text");
 
                     b.Property<int>("SendingType")
                         .HasColumnType("integer");
@@ -310,6 +1770,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InboxRequestId")
+                        .IsUnique();
 
                     b.HasIndex("Status", "ResumeAtUtc", "Id");
 
@@ -345,12 +1808,17 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<bool>("EnableEmailTracker")
                         .HasColumnType("boolean");
 
-                    b.Property<string>("FromEmail")
-                        .HasColumnType("text");
+                    b.Property<string>("InReplyToInternetMessageId")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
-                    b.Property<string>("Inboxes")
-                        .IsRequired()
-                        .HasColumnType("text");
+                    b.Property<string>("InternetMessageId")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("InternetMessageIdKey")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -372,9 +1840,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("OrganizationId")
                         .HasColumnType("bigint");
 
-                    b.Property<long>("OutBoxId")
-                        .HasColumnType("bigint");
-
                     b.Property<long>("ProxyId")
                         .HasColumnType("bigint");
 
@@ -384,10 +1849,27 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<string>("ReceiptId")
                         .HasColumnType("text");
 
+                    b.Property<string>("RecipientEmails")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Recipients")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<string>("ReferenceInternetMessageIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("SendDate")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("SendResult")
+                        .HasColumnType("text");
+
+                    b.Property<long>("SenderAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SenderEmail")
                         .HasColumnType("text");
 
                     b.Property<long>("SendingGroupId")
@@ -399,9 +1881,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<string>("Subject")
                         .HasColumnType("text");
 
-                    b.Property<string>("ToEmails")
-                        .HasColumnType("text");
-
                     b.Property<int>("TriedCount")
                         .HasColumnType("integer");
 
@@ -410,13 +1889,16 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SendingGroupId", "Status", "OutBoxId", "Id")
-                        .HasDatabaseName("IX_SendingItems_Group_Status_Outbox_Id");
+                    b.HasIndex("InternetMessageIdKey")
+                        .IsUnique();
+
+                    b.HasIndex("SendingGroupId", "Status", "SenderAccountId", "Id")
+                        .HasDatabaseName("IX_SendingItems_Group_Status_SenderAccount_Id");
 
                     b.ToTable("SendingItems");
                 });
 
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.SendingItemInbox", b =>
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.SendingItemRecipient", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -426,12 +1908,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("FromEmail")
-                        .HasColumnType("text");
-
-                    b.Property<long>("InboxId")
-                        .HasColumnType("bigint");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -447,21 +1923,172 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("OrganizationId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("RecipientContactId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RecipientEmail")
+                        .HasColumnType("text");
+
                     b.Property<int>("Role")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("SendDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("SenderEmail")
+                        .HasColumnType("text");
+
                     b.Property<long>("SendingItemId")
                         .HasColumnType("bigint");
 
-                    b.Property<string>("ToEmail")
-                        .HasColumnType("text");
+                    b.HasKey("Id");
+
+                    b.ToTable("SendingItemRecipients");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccount", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Domain")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<long>("EmailGroupId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
 
                     b.HasKey("Id");
 
-                    b.ToTable("SendingItemInboxes");
+                    b.HasIndex("EmailGroupId", "Id");
+
+                    b.HasIndex("OrganizationId", "Domain");
+
+                    b.HasIndex("UserId", "NormalizedEmail")
+                        .IsUnique();
+
+                    b.ToTable("EmailAccounts", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccountOAuthCredential", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("AccessTokenExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ApplicationSource")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AuthorizedScopes")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CredentialUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EmailAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EncryptedAccessToken")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EncryptedClientSecret")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EncryptedRefreshToken")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EncryptionKeyVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("TokenEndpoint")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmailAccountId")
+                        .IsUnique();
+
+                    b.ToTable("EmailAccountOAuthCredentials", (string)null);
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailGroup", b =>
@@ -471,6 +2098,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Category")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
@@ -508,9 +2138,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<int>("ParentId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("Type")
-                        .HasColumnType("integer");
-
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
@@ -521,83 +2148,7 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.ToTable("EmailGroups");
                 });
 
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.Inbox", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-
-                    b.Property<DateTime>("CreateDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Domain")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Email")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<long>("EmailGroupId")
-                        .HasColumnType("bigint");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTime>("LastBeDeliveredDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("LastSuccessDeliveryDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("LinkCount")
-                        .HasColumnType("integer");
-
-                    b.Property<long>("MinInboxCooldownHours")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("Name")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ObjectId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("_id");
-
-                    b.Property<long>("OrganizationId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("Remark")
-                        .HasColumnType("text");
-
-                    b.Property<int?>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<long>("UserId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ValidFailReason")
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Email");
-
-                    b.HasIndex("EmailGroupId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("Inboxes");
-                });
-
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.Outbox", b =>
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.ImapInfo", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -611,15 +2162,61 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Domain")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Domain")
+                        .IsUnique();
+
+                    b.ToTable("ImapInfos", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.RecipientContact", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Description")
-                        .HasColumnType("text");
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<string>("Domain")
-                        .HasColumnType("text");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<string>("Email")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
                     b.Property<long>("EmailGroupId")
                         .HasColumnType("bigint");
@@ -630,35 +2227,96 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<bool>("IsHidden")
                         .HasColumnType("boolean");
 
-                    b.Property<bool>("IsValid")
-                        .HasColumnType("boolean");
+                    b.Property<DateTime>("LastDeliveredAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("LinkCount")
-                        .HasColumnType("integer");
+                    b.Property<DateTime>("LastSuccessDeliveryDate")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("MaxSendCountPerDay")
-                        .HasColumnType("integer");
+                    b.Property<long>("MinimumCooldownHours")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Name")
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
                     b.Property<string>("ObjectId")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("_id");
 
-                    b.Property<string>("Password")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<long>("ProxyId")
+                    b.Property<long>("OrganizationId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Remark")
-                        .HasColumnType("text");
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ValidationFailureReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("ValidationStatus")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "NormalizedEmail")
+                        .IsUnique();
+
+                    b.HasIndex("EmailGroupId", "ValidationStatus", "Id");
+
+                    b.ToTable("RecipientContacts", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SenderAccount", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AuthenticationMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EmailAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MaxSendCountPerDay")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Protocol")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ProxyId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("ReplyToEmails")
-                        .HasColumnType("text");
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<DateOnly?>("SentCountDateUtc")
                         .HasColumnType("date");
@@ -666,40 +2324,85 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<int>("SentTotalToday")
                         .HasColumnType("integer");
 
-                    b.Property<string>("SmtpHost")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("SmtpPort")
-                        .HasColumnType("integer");
-
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
-                    b.Property<int>("Type")
-                        .HasColumnType("integer");
-
-                    b.Property<long>("UserId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("UserName")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ValidFailReason")
-                        .HasColumnType("text");
-
-                    b.Property<int>("Weight")
-                        .HasColumnType("integer");
+                    b.Property<string>("ValidationFailureReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Email");
+                    b.HasIndex("EmailAccountId")
+                        .IsUnique();
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("Status", "Id");
 
-                    b.HasIndex("UserId", "EmailGroupId", "IsValid", "Id");
+                    b.ToTable("SenderAccounts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SenderAccounts_ProtocolAuthentication", "(\"Protocol\" = 0 AND \"AuthenticationMethod\" = 0) OR (\"Protocol\" = 1 AND \"AuthenticationMethod\" = 1)");
+                        });
+                });
 
-                    b.ToTable("Outboxes");
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SenderAccountSmtpCredential", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ConnectionSecurity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CredentialUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EncryptedPassword")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("EncryptionKeyVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LoginName")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SenderAccountId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderAccountId")
+                        .IsUnique();
+
+                    b.ToTable("SenderAccountSmtpCredentials", (string)null);
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SmtpInfo", b =>
@@ -988,6 +2691,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("ReferenceCount")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
@@ -1002,7 +2708,448 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.HasIndex("OwnerUserId", "CategoryId", "CreateDate");
 
+                    b.HasIndex("OwnerUserId", "Scope", "CreateDate");
+
                     b.ToTable("FileUsages");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailContact", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastInteractionAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "LastInteractionAtUtc");
+
+                    b.HasIndex("UserId", "NormalizedEmail")
+                        .IsUnique();
+
+                    b.ToTable("MailContacts", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailContactTag", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("MailContactId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("MailTagId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MailTagId");
+
+                    b.HasIndex("MailContactId", "MailTagId")
+                        .IsUnique();
+
+                    b.ToTable("MailContactTags", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("CategoryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ConversationType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomTitle")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DisplayTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<long>("EmailAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsManuallyUnread")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastMessageAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastMessagePreview")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("LastReadAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ParticipantSetKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("UnreadCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("EmailAccountId");
+
+                    b.HasIndex("UserId", "EmailAccountId", "ParticipantSetKey")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CategoryId", "IsPinned", "Priority", "LastMessageAtUtc", "Id");
+
+                    b.ToTable("MailConversations", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsManuallyUnread")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("MailConversationCategories");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategoryTag", b =>
+                {
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("MailTagId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("CategoryId", "MailTagId");
+
+                    b.HasIndex("MailTagId");
+
+                    b.ToTable("MailConversationCategoryTags");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("IncomingMailMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("MailConversationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("OpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ReplyToConversationMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SendingItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncomingMailMessageId");
+
+                    b.HasIndex("ReplyToConversationMessageId");
+
+                    b.HasIndex("SendingItemId");
+
+                    b.HasIndex("MailConversationId", "SourceKey")
+                        .IsUnique();
+
+                    b.HasIndex("MailConversationId", "OccurredAtUtc", "Id");
+
+                    b.ToTable("MailConversationMessages", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationParticipant", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("JoinedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LeftAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("MailContactId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("MailConversationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MailContactId", "IsActive");
+
+                    b.HasIndex("MailConversationId", "MailContactId")
+                        .IsUnique();
+
+                    b.ToTable("MailConversationParticipants", (string)null);
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailTag", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DisplayMode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("MailTags", (string)null);
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Organization.Department", b =>
@@ -1400,6 +3547,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.PrimitiveCollection<string>("Variables")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.ToTable("EmailTemplates");
@@ -1480,21 +3630,6 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("OutboxSendingGroup", b =>
-                {
-                    b.HasOne("UzonMail.DB.SQL.Core.Emails.Outbox", null)
-                        .WithMany()
-                        .HasForeignKey("OutboxesId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingGroup", null)
-                        .WithMany()
-                        .HasForeignKey("SendingGroupId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("PermissionCodeRole", b =>
                 {
                     b.HasOne("UzonMail.DB.SQL.Core.Permission.PermissionCode", null)
@@ -1525,6 +3660,374 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SenderAccountSendingGroup", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.SenderAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SenderAccountsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingGroup", null)
+                        .WithMany()
+                        .HasForeignKey("SendingGroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithMany("Mailboxes")
+                        .HasForeignKey("ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "Parent")
+                        .WithMany("Children")
+                        .HasForeignKey("ParentId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Parent");
+
+                    b.Navigation("ReceivingAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailboxSyncCheckpoint", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "ImapMailbox")
+                        .WithOne("SyncCheckpoint")
+                        .HasForeignKey("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailboxSyncCheckpoint", "ImapMailboxId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ImapMailbox");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailboxSyncRun", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "ImapMailbox")
+                        .WithMany()
+                        .HasForeignKey("ImapMailboxId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncRun", "ImapSyncRun")
+                        .WithMany("MailboxRuns")
+                        .HasForeignKey("ImapSyncRunId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ImapMailbox");
+
+                    b.Navigation("ImapSyncRun");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncCommand", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithMany()
+                        .HasForeignKey("ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "DestinationMailbox")
+                        .WithMany()
+                        .HasForeignKey("DestinationMailboxId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "ImapMailbox")
+                        .WithMany()
+                        .HasForeignKey("ImapMailboxId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", "IncomingMailLocation")
+                        .WithMany()
+                        .HasForeignKey("IncomingMailLocationId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("DestinationMailbox");
+
+                    b.Navigation("ImapMailbox");
+
+                    b.Navigation("IncomingMailLocation");
+
+                    b.Navigation("ReceivingAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncRun", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithMany()
+                        .HasForeignKey("ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ReceivingAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAddress", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("Addresses")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("Analyses")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysisClassification", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", "IncomingMailAnalysis")
+                        .WithMany("Classifications")
+                        .HasForeignKey("IncomingMailAnalysisId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailAnalysis");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAuditEvent", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithMany()
+                        .HasForeignKey("ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncCommand", "ImapSyncCommand")
+                        .WithMany()
+                        .HasForeignKey("ImapSyncCommandId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncRun", "ImapSyncRun")
+                        .WithMany()
+                        .HasForeignKey("ImapSyncRunId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", "IncomingMailLocation")
+                        .WithMany()
+                        .HasForeignKey("IncomingMailLocationId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany()
+                        .HasForeignKey("IncomingMailMessageId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("ImapSyncCommand");
+
+                    b.Navigation("ImapSyncRun");
+
+                    b.Navigation("IncomingMailLocation");
+
+                    b.Navigation("IncomingMailMessage");
+
+                    b.Navigation("ReceivingAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailClassificationEvidence", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", "IncomingMailAnalysis")
+                        .WithMany("Evidences")
+                        .HasForeignKey("IncomingMailAnalysisId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailAnalysis");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailCurrentClassification", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", "IncomingMailAnalysis")
+                        .WithMany()
+                        .HasForeignKey("IncomingMailAnalysisId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("CurrentClassifications")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailAnalysis");
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailDeliveryStatus", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", "IncomingMailAnalysis")
+                        .WithMany("DeliveryStatuses")
+                        .HasForeignKey("IncomingMailAnalysisId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailAnalysis");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailFeedbackReport", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", "IncomingMailAnalysis")
+                        .WithMany("FeedbackReports")
+                        .HasForeignKey("IncomingMailAnalysisId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailAnalysis");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailKeyword", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", "IncomingMailLocation")
+                        .WithMany("Keywords")
+                        .HasForeignKey("IncomingMailLocationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailLocation");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", "ImapMailbox")
+                        .WithMany("MessageLocations")
+                        .HasForeignKey("ImapMailboxId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("Locations")
+                        .HasForeignKey("IncomingMailMessageId", "ReceivingAccountId")
+                        .HasPrincipalKey("Id", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ImapMailbox");
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithMany()
+                        .HasForeignKey("ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingItem", "SendingItem")
+                        .WithMany()
+                        .HasForeignKey("SendingItemId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("ReceivingAccount");
+
+                    b.Navigation("SendingItem");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMimePart", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Files.FileUsage", "FileUsage")
+                        .WithMany()
+                        .HasForeignKey("FileUsageId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("MimeParts")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("FileUsage");
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailReference", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("References")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("IncomingMailMessage");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailSendingItemLink", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany("SendingItemLinks")
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingItem", "SendingItem")
+                        .WithMany()
+                        .HasForeignKey("SendingItemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingItemRecipient", "SendingItemRecipient")
+                        .WithMany()
+                        .HasForeignKey("SendingItemRecipientId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("IncomingMailMessage");
+
+                    b.Navigation("SendingItem");
+
+                    b.Navigation("SendingItemRecipient");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailAccount", "EmailAccount")
+                        .WithOne("ReceivingAccount")
+                        .HasForeignKey("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "EmailAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("EmailAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccountImapCredential", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", "ReceivingAccount")
+                        .WithOne()
+                        .HasForeignKey("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccountImapCredential", "ReceivingAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ReceivingAccount");
+                });
+
             modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.SendingItem", b =>
                 {
                     b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingGroup", "SendingGroup")
@@ -1534,6 +4037,28 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                         .IsRequired();
 
                     b.Navigation("SendingGroup");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccount", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailGroup", "EmailGroup")
+                        .WithMany("EmailAccounts")
+                        .HasForeignKey("EmailGroupId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("EmailGroup");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccountOAuthCredential", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailAccount", "EmailAccount")
+                        .WithOne("OAuthCredential")
+                        .HasForeignKey("UzonMail.DB.SQL.Core.Emails.EmailAccountOAuthCredential", "EmailAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("EmailAccount");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailGroup", b =>
@@ -1547,13 +4072,37 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.Inbox", b =>
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.RecipientContact", b =>
                 {
-                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailGroup", null)
-                        .WithMany("Inboxes")
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailGroup", "EmailGroup")
+                        .WithMany("RecipientContacts")
                         .HasForeignKey("EmailGroupId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.Navigation("EmailGroup");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SenderAccount", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailAccount", "EmailAccount")
+                        .WithOne("SenderAccount")
+                        .HasForeignKey("UzonMail.DB.SQL.Core.Emails.SenderAccount", "EmailAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("EmailAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SenderAccountSmtpCredential", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.SenderAccount", "SenderAccount")
+                        .WithOne("SmtpCredential")
+                        .HasForeignKey("UzonMail.DB.SQL.Core.Emails.SenderAccountSmtpCredential", "SenderAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("SenderAccount");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Files.FileCategory", b =>
@@ -1623,6 +4172,111 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Navigation("OwnerUser");
                 });
 
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailContactTag", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailContact", "MailContact")
+                        .WithMany("Tags")
+                        .HasForeignKey("MailContactId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailTag", "MailTag")
+                        .WithMany("Contacts")
+                        .HasForeignKey("MailTagId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("MailContact");
+
+                    b.Navigation("MailTag");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversation", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.Emails.EmailAccount", "EmailAccount")
+                        .WithMany()
+                        .HasForeignKey("EmailAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("EmailAccount");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategoryTag", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailTag", "MailTag")
+                        .WithMany()
+                        .HasForeignKey("MailTagId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("MailTag");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", "IncomingMailMessage")
+                        .WithMany()
+                        .HasForeignKey("IncomingMailMessageId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversation", "MailConversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("MailConversationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversationMessage", "ReplyToConversationMessage")
+                        .WithMany()
+                        .HasForeignKey("ReplyToConversationMessageId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("UzonMail.DB.SQL.Core.EmailSending.SendingItem", "SendingItem")
+                        .WithMany()
+                        .HasForeignKey("SendingItemId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("IncomingMailMessage");
+
+                    b.Navigation("MailConversation");
+
+                    b.Navigation("ReplyToConversationMessage");
+
+                    b.Navigation("SendingItem");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationParticipant", b =>
+                {
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailContact", "MailContact")
+                        .WithMany("ConversationParticipants")
+                        .HasForeignKey("MailContactId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("UzonMail.DB.SQL.Core.MailConversations.MailConversation", "MailConversation")
+                        .WithMany("Participants")
+                        .HasForeignKey("MailConversationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("MailContact");
+
+                    b.Navigation("MailConversation");
+                });
+
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Permission.UserRoles", b =>
                 {
                     b.HasOne("UzonMail.DB.SQL.Core.Organization.User", "User")
@@ -1634,9 +4288,77 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapMailbox", b =>
+                {
+                    b.Navigation("Children");
+
+                    b.Navigation("MessageLocations");
+
+                    b.Navigation("SyncCheckpoint");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ImapSyncRun", b =>
+                {
+                    b.Navigation("MailboxRuns");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailAnalysis", b =>
+                {
+                    b.Navigation("Classifications");
+
+                    b.Navigation("DeliveryStatuses");
+
+                    b.Navigation("Evidences");
+
+                    b.Navigation("FeedbackReports");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailLocation", b =>
+                {
+                    b.Navigation("Keywords");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.IncomingMailMessage", b =>
+                {
+                    b.Navigation("Addresses");
+
+                    b.Navigation("Analyses");
+
+                    b.Navigation("CurrentClassifications");
+
+                    b.Navigation("Locations");
+
+                    b.Navigation("MimeParts");
+
+                    b.Navigation("References");
+
+                    b.Navigation("SendingItemLinks");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailReceiving.ReceivingAccount", b =>
+                {
+                    b.Navigation("Mailboxes");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccount", b =>
+                {
+                    b.Navigation("OAuthCredential");
+
+                    b.Navigation("ReceivingAccount");
+
+                    b.Navigation("SenderAccount");
+                });
+
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailGroup", b =>
                 {
-                    b.Navigation("Inboxes");
+                    b.Navigation("EmailAccounts");
+
+                    b.Navigation("RecipientContacts");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.SenderAccount", b =>
+                {
+                    b.Navigation("SmtpCredential");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Files.FileCategory", b =>
@@ -1644,6 +4366,30 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Navigation("Children");
 
                     b.Navigation("FileUsages");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailContact", b =>
+                {
+                    b.Navigation("ConversationParticipants");
+
+                    b.Navigation("Tags");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversation", b =>
+                {
+                    b.Navigation("Messages");
+
+                    b.Navigation("Participants");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailConversationCategory", b =>
+                {
+                    b.Navigation("Tags");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.MailConversations.MailTag", b =>
+                {
+                    b.Navigation("Contacts");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Organization.User", b =>

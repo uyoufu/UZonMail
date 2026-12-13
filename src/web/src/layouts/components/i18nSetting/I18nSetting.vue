@@ -32,9 +32,10 @@ import { useI18n } from 'vue-i18n'
 const { locale } = useI18n()
 
 // 预加载所有可能的语言文件
-const modules = import.meta.glob('/node_modules/quasar/lang/*.js')
+const modules = import.meta.glob<Parameters<typeof Lang.set>[0]>('/node_modules/quasar/lang/*.js', {
+  import: 'default'
+})
 
-import type { QuasarLanguage } from 'quasar';
 import { Lang } from 'quasar'
 async function onSwitchLocale(value: string) {
   if (!await persistDesktopLocale(value)) {
@@ -47,9 +48,9 @@ async function onSwitchLocale(value: string) {
 
   // 获取 quasar 语言
   const moduleFile = `/node_modules/quasar/lang/${value}.js`
-  if (modules[moduleFile]) {
-    const lang = await modules[moduleFile]()
-    Lang.set((lang as Record<string, QuasarLanguage>).default as QuasarLanguage)
+  const loadLanguage = modules[moduleFile]
+  if (loadLanguage) {
+    Lang.set(await loadLanguage())
   }
 }
 </script>

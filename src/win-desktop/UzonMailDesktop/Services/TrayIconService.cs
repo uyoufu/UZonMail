@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows;
 using System.Windows.Forms;
+using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
 using UzonMailDesktop.Localization;
 using Application = System.Windows.Application;
@@ -19,6 +20,14 @@ internal sealed class TrayIconService(
     private ToolStripMenuItem? _openMenuItem;
     private ToolStripMenuItem? _exitMenuItem;
     private bool _exiting;
+    private DesktopNotificationWindow? _notification;
+    private readonly Queue<(string Id, string Title, string Body, Action Activate)> _pending =
+        new();
+    private readonly DispatcherTimer _attentionTimer =
+        new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private Icon? _normalIcon;
+    private int _flashTicks;
+    private string? _notificationId;
 
     public void Start(Window window)
     {
@@ -48,9 +57,11 @@ internal sealed class TrayIconService(
             );
         using var sourceIcon = new Icon(iconStream);
 
+        _normalIcon = (Icon)sourceIcon.Clone();
+        _attentionTimer.Tick += OnAttentionTick;
         _notifyIcon = new NotifyIcon
         {
-            Icon = (Icon)sourceIcon.Clone(),
+            Icon = _normalIcon,
             Text = Truncate(window.Title, 63),
             Visible = true,
             ContextMenuStrip = menu
@@ -58,6 +69,64 @@ internal sealed class TrayIconService(
         _notifyIcon.MouseClick += OnMouseClick;
         localization.LocaleChanged += OnLocaleChanged;
         logger.LogInformation("System tray icon started");
+    }
+
+    public void Notify(string id, string title, string body, Action activate)
+    {
+        if (
+            _window is null
+            || _exiting
+            || _notificationId == id
+            || _pending.Any(item => item.Id == id)
+        )
+            return;
+        if (_pending.Count >= 10)
+            _pending.Dequeue();
+        _pending.Enqueue((id, title, body, activate));
+        if (!_window.IsVisible)
+        {
+            _flashTicks = 10;
+            _attentionTimer.Start();
+        }
+        else if (!_window.IsActive)
+            TaskbarFlash.Flash(_window);
+        ShowNextNotification();
+    }
+
+    private void ShowNextNotification()
+    {
+        if (_notification is not null || !_pending.TryDequeue(out var item))
+            return;
+        _notificationId = item.Id;
+        _notification = new DesktopNotificationWindow(
+            item.Title,
+            item.Body,
+            () =>
+            {
+                ShowWindow();
+                item.Activate();
+            }
+        );
+        _notification.Closed += (_, _) =>
+        {
+            _notification = null;
+            _notificationId = null;
+            ShowNextNotification();
+        };
+        _notification.Show();
+    }
+
+    private void OnAttentionTick(object? sender, EventArgs e)
+    {
+        if (_notifyIcon is null)
+            return;
+        if (_window?.IsVisible == true || --_flashTicks <= 0)
+        {
+            _attentionTimer.Stop();
+            _notifyIcon.Icon = _normalIcon;
+        }
+        else
+            _notifyIcon.Icon = _flashTicks % 2 == 0 ? _normalIcon : SystemIcons.Information;
     }
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -114,6 +183,10 @@ internal sealed class TrayIconService(
 
     public void Dispose()
     {
+        _pending.Clear();
+        _notification?.Close();
+        _attentionTimer.Stop();
+        _attentionTimer.Tick -= OnAttentionTick;
         localization.LocaleChanged -= OnLocaleChanged;
         if (_window is not null)
             _window.Closing -= OnWindowClosing;
@@ -123,7 +196,8 @@ internal sealed class TrayIconService(
             _notifyIcon.MouseClick -= OnMouseClick;
             _notifyIcon.Visible = false;
             _notifyIcon.ContextMenuStrip?.Dispose();
-            _notifyIcon.Icon?.Dispose();
+            _normalIcon?.Dispose();
+            _normalIcon = null;
             _notifyIcon.Dispose();
         }
 

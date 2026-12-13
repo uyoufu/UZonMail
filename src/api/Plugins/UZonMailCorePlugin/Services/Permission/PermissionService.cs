@@ -18,7 +18,7 @@ namespace UzonMail.CorePlugin.Services.Permission
         IServiceProvider serviceProvider
     ) : IScopedService
     {
-        private static readonly string _permissionPrefix = "permissions";
+        private static readonly string _permissionPrefix = "permissions:v2";
 
         /// <summary>
         /// 生成权限缓存的 key
@@ -37,10 +37,21 @@ namespace UzonMail.CorePlugin.Services.Permission
             List<long> userIds
         )
         {
+            var codes = await GeneratePermissions(userIds, cacheable: true);
+            return await AddLivePermissions(codes, userIds);
+        }
+
+        private async Task<Dictionary<long, List<string>>> GeneratePermissions(
+            List<long> userIds,
+            bool cacheable
+        )
+        {
             // 获取所有实现了 IAccessBuilder 接口的服务
             var accessBuilders = serviceProvider.GetRequiredService<IEnumerable<IAccessBuilder>>();
             Dictionary<long, HashSet<string>> results = [];
-            foreach (var builder in accessBuilders)
+            foreach (
+                var builder in accessBuilders.Where(builder => builder.IsCacheable == cacheable)
+            )
             {
                 var codes = await builder.GenerateUserPermissionCodes(userIds);
                 foreach (var item in codes)
@@ -61,6 +72,19 @@ namespace UzonMail.CorePlugin.Services.Permission
             return results.ToDictionary(x => x.Key, x => x.Value.ToList());
         }
 
+        private async Task<Dictionary<long, List<string>>> AddLivePermissions(
+            Dictionary<long, List<string>> cached,
+            List<long> userIds
+        )
+        {
+            var live = await GeneratePermissions(userIds, cacheable: false);
+            foreach (var (userId, codes) in live)
+                cached[userId] = cached.TryGetValue(userId, out var saved)
+                    ? saved.Union(codes).ToList()
+                    : codes;
+            return cached;
+        }
+
         /// <summary>
         /// 更新用户的权限缓存
         /// </summary>
@@ -73,13 +97,13 @@ namespace UzonMail.CorePlugin.Services.Permission
             if (userIds.Count == 0)
                 return [];
 
-            var userPermissions = await GenerateUsersPermissionCodes(userIds);
+            var userPermissions = await GeneratePermissions(userIds, cacheable: true);
             // 更新缓存
             foreach (var item in userPermissions)
             {
                 await cache.SetAsync(GetPermissionCacheKey(item.Key), item.Value);
             }
-            return userPermissions;
+            return await AddLivePermissions(userPermissions, userIds);
         }
 
         /// <summary>
@@ -105,7 +129,13 @@ namespace UzonMail.CorePlugin.Services.Permission
         {
             var cacheValues = await cache.GetAsync<List<string>>(GetPermissionCacheKey(userId));
             if (cacheValues != null)
-                return cacheValues;
+            {
+                var permissions = await AddLivePermissions(
+                    new() { [userId] = cacheValues },
+                    [userId]
+                );
+                return permissions[userId];
+            }
 
             // 更新缓存
             cacheValues ??= await UpdateUserPermissionsCache(userId);

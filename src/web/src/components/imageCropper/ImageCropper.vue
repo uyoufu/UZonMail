@@ -32,8 +32,8 @@ import 'vue-cropper/dist/index.css'
 // 组件中使用
 import { VueCropper } from 'vue-cropper'
 
-import OkBtn from '../quasarWrapper/buttons/OkBtn.vue'
-import CancelBtn from '../quasarWrapper/buttons/CancelBtn.vue'
+import OkBtn from '../buttons/OkBtn.vue'
+import CancelBtn from '../buttons/CancelBtn.vue'
 
 defineProps({
   img: {
@@ -60,18 +60,9 @@ const option = ref({
   fixedNumber: [1, 1]
 })
 
-const cropperRef = ref<InstanceType<typeof VueCropper>>()
-function getBlobDataFromCropper (): Promise<Blob> {
-  const promise = new Promise<Blob>(resolve => {
-    cropperRef.value!.getCropBlob((data: Blob) => {
-      resolve(data)
-    })
-  })
-  return promise
-}
-async function onOkClick () {
-  const blob = await getBlobDataFromCropper()
-  onDialogOK(blob)
+const cropperRef = ref<{ getCropBlob: (onBlobReady: (data: Blob) => void) => void }>()
+function onOkClick() {
+  cropperRef.value?.getCropBlob(onDialogOK)
 }
 </script>
 

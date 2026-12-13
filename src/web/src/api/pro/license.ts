@@ -23,8 +23,6 @@ export interface ILicenseInfo {
   /// <summary>
   /// 授权码
   /// </summary>
-  licenseKey?: string,
-
   /// <summary>
   /// 激活时间
   /// </summary>
@@ -53,7 +51,7 @@ export interface ILicenseInfo {
  */
 export function updateLicenseInfo (licenseCode: string) {
   return httpClientPro.put<ILicenseInfo>('/license', {
-    params: {
+    data: {
       licenseCode
     }
   })

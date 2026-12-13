@@ -36,7 +36,7 @@ export const useUserInfoStore = defineStore('userInfo', {
       if (!avatar) return avatar
 
       if (avatar.startsWith('http')) return avatar
-      const url = new URL(avatar, process.env.BASE_URL?.replace('/api/v1', ''))
+      const url = new URL(avatar, import.meta.env.API_BASE_URL?.replace('/api/v1', ''))
       return url.toString()
     },
 
@@ -55,30 +55,30 @@ export const useUserInfoStore = defineStore('userInfo', {
     }
   },
   actions: {
-    setToken (token: string) {
+    setToken(token: string) {
       this.token = token
     },
 
-    setUserInfo (userInfo: IUserInfo) {
+    setUserInfo(userInfo: IUserInfo) {
       this.userInfo = userInfo
     },
 
-    setAccess (access: string[]) {
+    setAccess(access: string[]) {
       this.access = access
     },
 
-    setInstalledPlugins (installedPlugins: string[]) {
+    setInstalledPlugins(installedPlugins: string[]) {
       if (!installedPlugins) installedPlugins = []
       this.installedPlugins = installedPlugins
     },
 
-    appendAccess (access: string[]) {
+    appendAccess(access: string[]) {
       if (!access || access.length === 0) return
       const fullAccess = [...this.access, ...access]
       this.setAccess([...new Set(fullAccess)])
     },
 
-    setUserLoginInfo (userInfo: IUserInfo, token: string, access: string[]) {
+    setUserLoginInfo(userInfo: IUserInfo, token: string, access: string[]) {
       logger.debug('[UserStore] setUserLoginInfo')
       this.setUserInfo(userInfo)
       this.setToken(token)
@@ -86,7 +86,7 @@ export const useUserInfoStore = defineStore('userInfo', {
     },
 
     // 保存用户自己的密钥
-    setSecretKey (key: string) {
+    setSecretKey(key: string) {
       this.secretKey = key
     },
 
@@ -94,11 +94,11 @@ export const useUserInfoStore = defineStore('userInfo', {
      * 判断是否有权限
      * @param targetAccess 所有权限都满足时，才返回 true
      */
-    hasPermission (targetAccess: string[] | string) {
+    hasPermission(targetAccess: string[] | string) {
       if (!targetAccess || targetAccess.length === 0) return false
       if (typeof targetAccess === 'string') targetAccess = [targetAccess]
       logger.debug('[UserStore] hasPermission: ', targetAccess, this.access)
-      return targetAccess.every(x => this.access.includes(x))
+      return targetAccess.every((x) => this.access.includes(x))
     },
 
     /**
@@ -106,24 +106,24 @@ export const useUserInfoStore = defineStore('userInfo', {
      * @param targetAccess
      * @returns
      */
-    hasPermissionOr (targetAccess: string[] | string) {
+    hasPermissionOr(targetAccess: string[] | string) {
       if (!targetAccess || targetAccess.length === 0) return true
       if (typeof targetAccess === 'string') targetAccess = [targetAccess]
-      return targetAccess.some(x => this.access.includes(x))
+      return targetAccess.some((x) => this.access.includes(x))
     },
 
     /**
      * 是否有拒绝权限
      * @param targetDenies 只要有一个权限，就返回 true
      */
-    hasDenies (targetDenies: string[] | string) {
+    hasDenies(targetDenies: string[] | string) {
       if (!targetDenies || targetDenies.length === 0) return false
       if (typeof targetDenies === 'string') targetDenies = [targetDenies]
-      return targetDenies.some(x => this.access.includes(x))
+      return targetDenies.some((x) => this.access.includes(x))
     },
 
     // 退出登录
-    async logout () {
+    async logout() {
       this.token = ''
       this.access = []
 
@@ -137,7 +137,7 @@ export const useUserInfoStore = defineStore('userInfo', {
      * @param string
      * @param avatarUrl
      */
-    updateUserAvatar (avatarUrl: string) {
+    updateUserAvatar(avatarUrl: string) {
       this.userInfo.avatar = avatarUrl
     },
 
@@ -145,8 +145,9 @@ export const useUserInfoStore = defineStore('userInfo', {
      * 设置语言
      * @param locale
      */
-    setLocale (locale: string) {
+    setLocale(locale: string) {
       this.locale = locale
     }
   }
 })
+

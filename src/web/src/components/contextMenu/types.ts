@@ -50,10 +50,16 @@ export const ContextMenuIcon = {
 export interface IContextMenuItem<T = Record<string, any>> {
   name: string
   label: string
+  /** 菜单项标题下方的辅助文字。 */
+  caption?: string
   tooltip?: string | string[] | ((params?: T) => Promise<string[]>)
   color?: string
   icon?: string // 图标
   when?: keyof typeof ContextMenuWhen
+  /** 禁用此菜单项。 */
+  disabled?: boolean
+  /** 在执行命令前关闭菜单，适用于打开弹窗等操作。 */
+  closeOnClick?: boolean
   // 当返回 false 时，右键菜单不会退出
   onClick: (value: T, context: IActionContext<T>) => Promise<void | boolean> | void | boolean
   vif?: (value: T) => boolean

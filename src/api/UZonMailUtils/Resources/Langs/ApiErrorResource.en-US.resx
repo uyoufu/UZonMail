@@ -9,4 +9,5 @@
   <data name="ResourceNotFound" xml:space="preserve"><value>The requested resource was not found.</value></data>
   <data name="ValidationFailed" xml:space="preserve"><value>Validation failed.</value></data>
   <data name="OperationNotAllowed" xml:space="preserve"><value>This operation is not allowed.</value></data>
+  <data name="RemoteMailMessageUnavailable" xml:space="preserve"><value>This email could not be found on the server.</value></data>
 </root>

@@ -1,33 +1,33 @@
 <template>
   <aside class="column no-wrap">
-    <q-list dense class="column no-wrap justify-start">
+    <q-list dense class="col-auto column no-wrap justify-start">
       <q-item class="plain-list__item text-primary bg-grey-11" v-ripple>
         <q-item-section avatar class="q-pr-none">
           <q-icon name="attachment" />
         </q-item-section>
 
-        <q-item-section class="q-px-lg q-py-sm text-bold">
-          {{ t('fileManager.categories') }}
+        <q-item-section class="q-pl-sm q-py-sm text-bold">
+          <span class="ellipsis">{{ t('fileManager.categories') }}</span>
           <AsyncTooltip :tooltip="t('fileManager.categories')" />
         </q-item-section>
 
-        <q-item-section side>
-          <q-btn flat round dense icon="create_new_folder" :aria-label="t('fileManager.createCategory')"
-            @click="onCreateCategory()">
-            <q-tooltip>{{ t('fileManager.createCategory') }}</q-tooltip>
-          </q-btn>
+        <q-item-section side class="q-pl-xs">
+          <CommonBtn flat round color="primary" icon="create_new_folder" :aria-label="t('fileManager.createCategory')"
+            :tooltip="t('fileManager.createCategory')" @click="onCreateCategory()" />
         </q-item-section>
       </q-item>
     </q-list>
 
-    <DraggableTree :data="treeNodes" node-key="id" default-expand-all draggable :allow-drag="onAllowDrag"
-      :allow-drop="onAllowDrop" :context-menu-items="contextMenuItems" v-model:current-node-key="selectedCategoryId"
-      @node-click="onNodeClick" @node-drop="onNodeDrop">
-      <template #default="{ data }">
-        <q-icon :name="data.id === allFilesCategoryId ? 'folder_open' : 'folder'" size="18px" class="q-mr-xs" />
-        <span class="ellipsis q-pr-sm">{{ getCategoryDisplayName(data as IFileCategory) }}</span>
-      </template>
-    </DraggableTree>
+    <div class="file-category-tree__content col hover-scroll">
+      <DraggableTree :data="treeNodes" node-key="id" default-expand-all draggable :allow-drag="onAllowDrag"
+        :allow-drop="onAllowDrop" :context-menu-items="contextMenuItems" v-model:current-node-key="selectedCategoryId"
+        @node-click="onNodeClick" @node-drop="onNodeDrop">
+        <template #default="{ data }">
+          <q-icon :name="data.id === allFilesCategoryId ? 'folder_open' : 'folder'" size="18px" class="q-mr-xs" />
+          <span class="ellipsis q-pr-sm">{{ getCategoryDisplayName(data as IFileCategory) }}</span>
+        </template>
+      </DraggableTree>
+    </div>
   </aside>
 </template>
 
@@ -180,6 +180,10 @@ defineExpose({ refreshCategories })
 </script>
 
 <style lang="scss" scoped>
+.file-category-tree__content {
+  background-color: var(--el-fill-color-blank);
+}
+
 .plain-list__item {
   :deep(.q-item__section--avatar) {
     min-width: auto !important;

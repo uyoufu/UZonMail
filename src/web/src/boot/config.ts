@@ -1,4 +1,4 @@
-import { defineBoot } from '#q-app/wrappers'
+import { defineBoot } from '#q-app'
 import { changeConfig } from 'src/config/index'
 import type { IAppConfig } from 'src/config/types'
 

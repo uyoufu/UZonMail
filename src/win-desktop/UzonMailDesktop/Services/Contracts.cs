@@ -43,6 +43,7 @@ public interface IBackendProcessManager : IDisposable
 
 public interface ITrayIconService : IDisposable
 {
+    void Notify(string id, string title, string body, Action activate);
     void Start(Window window);
 }
 

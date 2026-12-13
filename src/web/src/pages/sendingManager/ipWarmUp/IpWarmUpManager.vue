@@ -29,7 +29,7 @@ import type { QTableColumn } from 'quasar'
 import { useQTable, useQTableIndex } from 'src/compositions/qTableUtils'
 import type { IRequestPagination, TTableFilterObject } from 'src/compositions/types'
 import SearchInput from 'src/components/searchInput/SearchInput.vue'
-import CommonBtn from 'src/components/quasarWrapper/buttons/CommonBtn.vue'
+import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import StatusChip from 'src/components/statusChip/StatusChip.vue'
 import { formatDate } from 'src/utils/format'
 import { IpWarmUpUpStatus } from 'src/api/pro/ipWarmUp'
@@ -70,20 +70,20 @@ const columns = computed<QTableColumn[]>(() => [
     sortable: true
   },
   {
-    name: 'outboxIds',
+    name: 'senderAccountIds',
     required: true,
-    label: t('pages.ipWarmUp.outboxCount'),
+    label: t('pages.ipWarmUp.senderAccountCount'),
     align: 'left',
-    field: 'outboxIds',
+    field: 'senderAccountIds',
     format: (val: number[]) => String(val.length),
     sortable: true
   },
   {
-    name: 'inboxIds',
+    name: 'recipientContactIds',
     required: true,
-    label: t('pages.ipWarmUp.inboxCount'),
+    label: t('pages.ipWarmUp.recipientContactCount'),
     align: 'left',
-    field: 'inboxIds',
+    field: 'recipientContactIds',
     format: (val: number[]) => String(val.length),
     sortable: true
   },

@@ -1,12 +1,10 @@
-using System.Runtime.Intrinsics.X86;
-using UzonMail.CorePlugin.Services.Config;
-
 namespace UzonMail.CorePlugin.Services.HostedServices
 {
     /// <summary>
     /// 服务启动后的后台服务
     /// </summary>
-    public class HostedServiceStartup(IServiceScopeFactory ssf) : BackgroundService
+    public class HostedServiceStartup(IServiceScopeFactory ssf, StartupHealthCheck healthCheck)
+        : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
@@ -20,6 +18,8 @@ namespace UzonMail.CorePlugin.Services.HostedServices
             {
                 await postService.ExecuteAsync(stoppingToken);
             }
+            stoppingToken.ThrowIfCancellationRequested();
+            healthCheck.MarkInitialized();
         }
     }
 }

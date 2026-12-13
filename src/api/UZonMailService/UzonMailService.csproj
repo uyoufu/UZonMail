@@ -8,8 +8,8 @@
         <UserSecretsId>f2aa302e-c8fb-40d2-9a58-a6348ffd6c03</UserSecretsId>
         <ServerGarbageCollection>false</ServerGarbageCollection>
         <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-        <FileVersion>0.23.6.0</FileVersion>
-        <AssemblyVersion>0.23.6.0</AssemblyVersion>
+        <FileVersion>0.24.0.0</FileVersion>
+        <AssemblyVersion>0.24.0.0</AssemblyVersion>
     </PropertyGroup>
 
     <ItemGroup>
@@ -31,7 +31,7 @@
     <ItemGroup>
         <PackageReference Include="IGeekFan.AspNetCore.Knife4jUI" Version="0.0.16" />
         <PackageReference Include="LiteDB" Version="5.0.21" />
-        <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.10" />
+        <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
         <PackageReference Include="Microsoft.Extensions.Logging.Log4Net.AspNetCore" Version="10.0.0" />

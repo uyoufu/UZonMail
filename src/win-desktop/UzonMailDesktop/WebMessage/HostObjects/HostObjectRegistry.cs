@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 using UzonMailDesktop.Localization;
+using UzonMailDesktop.Services;
 using UzonMailUpdater.Launcher;
 
 namespace UzonMailDesktop.WebMessage.HostObjects;
@@ -9,7 +10,7 @@ namespace UzonMailDesktop.WebMessage.HostObjects;
 /// </summary>
 public interface IHostObjectRegistry
 {
-    void Register(CoreWebView2 webView);
+    void Register(CoreWebView2 webView, Uri appUrl);
 }
 
 /// <summary>
@@ -17,14 +18,19 @@ public interface IHostObjectRegistry
 /// </summary>
 internal sealed class HostObjectRegistry(
     IUpdateLauncher updateLauncher,
-    IDesktopLocalizationService localization
+    IDesktopLocalizationService localization,
+    ITrayIconService tray
 ) : IHostObjectRegistry
 {
     public const string DesktopUpdaterObjectName = "uzonMailUpdater";
     public const string DesktopLocaleObjectName = "uzonMailLocale";
 
-    public void Register(CoreWebView2 webView)
+    public void Register(CoreWebView2 webView, Uri appUrl)
     {
+        webView.AddHostObjectToScript(
+            "uzonMailNotification",
+            new DesktopNotificationHostObject(webView, appUrl, tray)
+        );
         webView.AddHostObjectToScript(
             DesktopUpdaterObjectName,
             new DesktopUpdateHostObject(updateLauncher)

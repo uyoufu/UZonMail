@@ -35,7 +35,7 @@
               <q-icon name="outgoing_mail" />
               <span>{{ t('sendDetail.sender') }}</span>
             </div>
-            <div class="email-detail-dialog__metadata-value">{{ emailDetail.fromEmail || t('sendDetail.none') }}</div>
+            <div class="email-detail-dialog__metadata-value">{{ emailDetail.senderEmail || t('sendDetail.none') }}</div>
           </div>
           <div class="email-detail-dialog__metadata-row">
             <div class="email-detail-dialog__metadata-label">
@@ -113,7 +113,7 @@ import {
   type ISendingItemAttachment,
   type ISendingItemDetail
 } from 'src/api/sendingItem'
-import CommonBtn from 'src/components/quasarWrapper/buttons/CommonBtn.vue'
+import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import { useFileUsageDownload } from 'src/compositions/useFileUsageDownload'
 import { formatDate } from 'src/utils/format'
 import { useI18n } from 'vue-i18n'

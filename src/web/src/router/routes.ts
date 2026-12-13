@@ -42,7 +42,7 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
     meta: {
       label: 'userInfo',
       icon: 'person',
-      noTag: true,
+      noTag: false,
       noMenu: true
     },
     redirect: '/user/profile',
@@ -66,25 +66,25 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
       label: 'emailManagement',
       icon: 'alternate_email'
     },
-    redirect: '/email-manager/out-box',
+    redirect: '/email-management/email-accounts',
     children: [
       {
-        name: 'outboxManager',
-        path: 'out-box',
+        name: 'EmailAccountsIndex',
+        path: 'email-accounts',
         meta: {
           icon: 'forward_to_inbox',
-          label: 'outbox'
+          label: 'emailAccounts'
         },
-        component: () => import('pages/emailManager/outbox/outboxManager.vue')
+        component: () => import('pages/emailManager/emailAccounts/EmailAccountsIndex.vue')
       },
       {
-        name: 'inboxManager',
-        path: 'in-box',
+        name: 'RecipientContactsIndex',
+        path: 'recipient-contacts',
         meta: {
           icon: 'mark_email_unread',
-          label: 'inbox'
+          label: 'recipientContacts'
         },
-        component: () => import('pages/emailManager/inbox/inboxManager.vue')
+        component: () => import('pages/emailManager/recipientContacts/RecipientContactsIndex.vue')
       }
     ]
   },
@@ -157,7 +157,7 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
           icon: 'autorenew',
           label: 'ipWarmUp',
           noCache: true,
-          access: ['professional'],
+          access: ['professional']
         },
         component: () => import('pages/sendingManager/ipWarmUp/IpWarmUpManager.vue')
       },
@@ -185,10 +185,32 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
         path: 'attachment-manager',
         meta: {
           icon: 'cloud_upload',
-          label: 'attachmentManagement',
+          label: 'attachmentManagement'
         },
         component: () => import('pages/sendingManager/fileManager/AttachmentManager.vue')
-      },
+      }
+    ]
+  },
+  {
+    name: 'ReceivingManagement',
+    path: '/receiving-management',
+    component: NormalLayout,
+    meta: {
+      label: 'receivingManagement',
+      icon: 'move_to_inbox'
+    },
+    redirect: '/receiving-management/inbox',
+    children: [
+      {
+        name: 'ReceivingInbox',
+        path: 'inbox',
+        meta: {
+          icon: 'inbox',
+          label: 'receivingInbox',
+          noCache: true
+        },
+        component: () => import('pages/receivingManager/ReceivingManager.vue')
+      }
     ]
   },
   {
@@ -291,7 +313,7 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
             component: () => import('pages/customerCollectors/qqOnebot/qqGroupMemberGetter.vue')
           }
         ]
-      },
+      }
     ]
   },
   {
@@ -319,7 +341,7 @@ export const dynamicRoutes: ExtendedRouteRecordRaw[] = [
         path: 'proxy',
         meta: {
           icon: 'public',
-          label: 'proxyManagement',
+          label: 'proxyManagement'
         },
         component: () => import('pages/systemSetting/proxyManager/ProxyManager.vue')
       },
@@ -501,3 +523,4 @@ export const exceptionRoutes: ExtendedRouteRecordRaw[] = [
     component: () => import('pages/ErrorNotFound.vue')
   }
 ]
+

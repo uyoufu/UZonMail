@@ -1,0 +1,4 @@
+[mcp_servers.quasar]
+command = "npx"
+args = ["-y", "--fetch-retries=0", "@quasar/mcp@latest", "--project", "src/web"]
+startup_timeout_sec = 60

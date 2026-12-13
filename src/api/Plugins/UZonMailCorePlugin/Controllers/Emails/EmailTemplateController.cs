@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Uamazing.Utils.Web.ResponseModel;
 using UzonMail.CorePlugin.Controllers.Emails.DTOs;
 using UzonMail.CorePlugin.Database.Validators;
+using UzonMail.CorePlugin.Services.EmailDecorator;
 using UzonMail.CorePlugin.Services.SendCore.WaitList;
 using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Utils.Database;
@@ -23,7 +24,8 @@ namespace UzonMail.CorePlugin.Controllers.Emails
     public class EmailTemplateController(
         SqlContext db,
         TokenService tokenService,
-        EmailTemplateCacheLeaseManager templateCacheLeaseManager
+        EmailTemplateCacheLeaseManager templateCacheLeaseManager,
+        IServiceProvider services
     ) : ControllerBaseV1
     {
         /// <summary>
@@ -73,6 +75,7 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         )
         {
             var entity = request.ToEntity();
+            entity.Variables = InboxTemplateVariables.Extract(entity.Content);
             // 添加当前用户名
             entity.UserId = tokenService.GetUserSqlId();
 
@@ -117,7 +120,11 @@ namespace UzonMail.CorePlugin.Controllers.Emails
 
                 await db.UpdateById(
                     entity,
-                    [nameof(EmailTemplate.Name), nameof(EmailTemplate.Content)]
+                    [
+                        nameof(EmailTemplate.Name),
+                        nameof(EmailTemplate.Content),
+                        nameof(EmailTemplate.Variables)
+                    ]
                 );
             }
             else
@@ -142,6 +149,73 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         /// </summary>
         /// <param name="id"></param>
         /// <returns></returns>
+        [HttpGet("inbox")]
+        public async Task<ResponseResult<List<InboxTemplateSummary>>> InboxTemplates(
+            string? filter,
+            int skip,
+            CancellationToken ct
+        )
+        {
+            var userId = tokenService.GetUserSqlId();
+            var name = (filter ?? "").Trim().ToLowerInvariant();
+            var templates = await db
+                .EmailTemplates.AsNoTracking()
+                .Where(x => x.UserId == userId && x.Name.ToLower().Contains(name))
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Id)
+                .Skip(Math.Max(0, skip))
+                .Take(25)
+                .Select(x => new InboxTemplateSummary(x.Id, x.Name))
+                .ToListAsync(ct);
+            return templates.ToSuccessResponse();
+        }
+
+        [HttpPost("{id:long}/inbox-variables")]
+        public async Task<ResponseResult<InboxTemplateDetails>> InboxVariables(
+            long id,
+            [FromBody] InboxTemplateRequest request,
+            CancellationToken ct
+        )
+        {
+            var userId = tokenService.GetUserSqlId();
+            var template =
+                await db
+                    .EmailTemplates.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct)
+                ?? throw new KnownException("模板不存在");
+            if (template.Variables is null)
+            {
+                template.Variables = InboxTemplateVariables.Extract(template.Content);
+                await db
+                    .EmailTemplates.Where(x =>
+                        x.Id == id && x.UserId == userId && x.Content == template.Content
+                    )
+                    .ExecuteUpdateAsync(
+                        x => x.SetProperty(t => t.Variables, template.Variables),
+                        ct
+                    );
+            }
+            var names = template
+                .Variables.Where(x => request.Variable is null || x == request.Variable)
+                .Take(100)
+                .ToList();
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(TimeSpan.FromSeconds(8));
+            var evaluator = services.GetService<IInboxTemplateJsEvaluator>();
+            var values = evaluator is null
+                ? new Dictionary<string, InboxTemplateValue>()
+                : await evaluator.EvaluateAsync(userId, names, request.Context, budget.Token);
+            return new InboxTemplateDetails(template.Content, names, values).ToSuccessResponse();
+        }
+
+        public sealed record InboxTemplateSummary(long Id, string Name);
+
+        public sealed record InboxTemplateDetails(
+            string Content,
+            List<string> Variables,
+            IReadOnlyDictionary<string, InboxTemplateValue> Values
+        );
+
         [HttpDelete("{id:long}")]
         public async Task<ResponseResult<bool>> Delete(long id)
         {

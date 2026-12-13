@@ -285,7 +285,8 @@ function Invoke-WslBuildCommand {
     if (-not [string]::IsNullOrWhiteSpace($Distribution)) {
         $wslArguments += @('--distribution', $Distribution)
     }
-    $wslArguments += @('--', 'bash', '-lc', $BashCommand)
+    # 直接启动 Bash，避免 WSL 默认 shell 再次展开脚本中的变量与引号。
+    $wslArguments += @('--exec', 'bash', '-lc', $BashCommand)
 
     & wsl @wslArguments
     if ($LASTEXITCODE -ne 0) {
