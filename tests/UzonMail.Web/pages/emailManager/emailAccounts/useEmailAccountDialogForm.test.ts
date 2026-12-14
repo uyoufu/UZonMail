@@ -226,4 +226,26 @@ describe('useEmailAccountDialogForm', () => {
     expect(dialogFormApi.hasValidCredentials()).toBe(true)
     wrapper.unmount()
   })
+  it('preserves stored SMTP and IMAP values after recommendations complete', async () => {
+    const saved = { host: 'custom.test', port: 2525, connectionSecurity: ConnectionSecurity.None, loginName: '' }
+    const account: IEmailAccount = {
+      id: 20, emailGroupId: 10, email: 'owner@example.com', hasOAuthAuthorization: false,
+      sender: { id: 21, protocol: 0, status: 0, maxSendCountPerDay: 100, sentTotalToday: 0,
+        hasCredential: true, smtpCredential: saved },
+      receiving: { id: 22, protocol: 0, status: 0, contentRetentionDays: 30,
+        hasCredential: true, imapCredential: { ...saved, port: 1143 } }
+    }
+    const { wrapper, dialogFormApi } = mountDialogForm(EmailAccountConfigurationKind.Basic, account)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(dialogFormApi.form.value.sender).toMatchObject(saved)
+    expect(dialogFormApi.form.value.receiving).toMatchObject({ ...saved, port: 1143 })
+    dialogFormApi.form.value.sender.loginName = 'custom-login'
+    dialogFormApi.onCredentialFieldChanged(MailProtocol.Smtp, CredentialField.LoginName)
+    expect(dialogFormApi.toWriteRequest().sender.smtpCredential).toMatchObject({ ...saved, loginName: 'custom-login' })
+    dialogFormApi.form.value.sender.loginName = ''
+    expect(dialogFormApi.toWriteRequest().sender.smtpCredential?.loginName).toBeUndefined()
+    wrapper.unmount()
+  })
+
 })

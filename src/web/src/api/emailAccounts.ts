@@ -21,6 +21,7 @@ export interface IEmailAccountProtocolCredential {
   host: string
   port: number
   connectionSecurity: ConnectionSecurity
+  /** 保存的登录名，空字符串表示认证时使用邮箱地址。 */
   loginName: string
 }
 
@@ -65,6 +66,7 @@ export interface ISmtpCredentialWrite {
   host: string
   port: number
   connectionSecurity: ConnectionSecurity
+  /** 空值清空登录名，认证时使用邮箱地址。 */
   loginName?: string
   password?: string
 }
@@ -73,6 +75,7 @@ export interface IImapCredentialWrite {
   host: string
   port: number
   connectionSecurity: ConnectionSecurity
+  /** 空值清空登录名，认证时使用邮箱地址。 */
   loginName?: string
   password?: string
 }

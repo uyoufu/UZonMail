@@ -40,18 +40,28 @@ public sealed class ImapReceivingSynchronizationService(
         try
         {
             return await SynchronizeLockedAsync(
-                userId, receivingAccountId, trigger, includeHistory, timeout?.Token ?? cancellationToken
+                userId,
+                receivingAccountId,
+                trigger,
+                includeHistory,
+                timeout?.Token ?? cancellationToken
             );
         }
-        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
+            when (timeout?.IsCancellationRequested == true
+                && !cancellationToken.IsCancellationRequested
+            )
         {
             throw new KnownException("IMAP 历史邮件补拉超时");
         }
     }
 
     private async Task<ReceivingSynchronizationResult> SynchronizeLockedAsync(
-        long userId, long receivingAccountId, ImapSyncTrigger trigger,
-        bool includeHistory, CancellationToken cancellationToken
+        long userId,
+        long receivingAccountId,
+        ImapSyncTrigger trigger,
+        bool includeHistory,
+        CancellationToken cancellationToken
     )
     {
         var accountLock = AccountLocks.GetOrAdd(
@@ -130,7 +140,14 @@ public sealed class ImapReceivingSynchronizationService(
                 credential.EncryptedPassword,
                 credential.EncryptionKeyVersion
             );
-            await client.AuthenticateAsync(ProtocolAuthentication.ResolveLoginName(credential.LoginName, receivingAccount.EmailAccount.Email), password, cancellationToken);
+            await client.AuthenticateAsync(
+                ProtocolAuthentication.ResolveLoginName(
+                    credential.LoginName,
+                    receivingAccount.EmailAccount.Email
+                ),
+                password,
+                cancellationToken
+            );
             await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
 
             var remoteFolders = GetSynchronizationFolders(client);
@@ -207,7 +224,8 @@ public sealed class ImapReceivingSynchronizationService(
             if (sentFolder is not null && sentFolder.FullName != client.Inbox.FullName)
                 folders.Add(new FolderDefinition(sentFolder, ImapMailboxSpecialUse.Sent));
         }
-        catch (Exception exception) when (exception is FolderNotFoundException or NotSupportedException)
+        catch (Exception exception)
+            when (exception is FolderNotFoundException or NotSupportedException)
         {
             // 部分服务商没有声明 Sent 特殊用途，Inbox 仍可正常工作。
         }

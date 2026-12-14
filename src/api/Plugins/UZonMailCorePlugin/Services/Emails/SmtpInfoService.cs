@@ -5,7 +5,8 @@ using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.Emails
 {
-    public class SmtpInfoService(SqlContext db, MailServerRecommendationService recommendations) : IScopedService
+    public class SmtpInfoService(SqlContext db, MailServerRecommendationService recommendations)
+        : IScopedService
     {
         /// <summary>
         /// 更新 Smtp 信息
@@ -15,9 +16,17 @@ namespace UzonMail.CorePlugin.Services.Emails
         public async Task<SmtpInfo> UpdateSmtpInfo(SmtpInfo smtpInfo)
         {
             var domain = MailServerInfoGuess.Domain(smtpInfo.Domain);
-            await recommendations.ConfirmSmtpAsync(domain,
-                new ProtocolCredentialInput(smtpInfo.Host, smtpInfo.Port, smtpInfo.ConnectionSecurity, null, null),
-                enableSsl: smtpInfo.EnableSSL);
+            await recommendations.ConfirmSmtpAsync(
+                domain,
+                new ProtocolCredentialInput(
+                    smtpInfo.Host,
+                    smtpInfo.Port,
+                    smtpInfo.ConnectionSecurity,
+                    null,
+                    null
+                ),
+                enableSsl: smtpInfo.EnableSSL
+            );
             return await db.SmtpInfos.AsNoTracking().SingleAsync(x => x.Domain == domain);
         }
 

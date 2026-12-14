@@ -1,6 +1,6 @@
-using UzonMail.CorePlugin.Services.Credentials;
 using log4net;
 using MailKit.Security;
+using UzonMail.CorePlugin.Services.Credentials;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.DB.SQL.Core.EmailSending;
 
@@ -73,7 +73,13 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
         /// </summary>
         public string? SmtpAuthUserName
         {
-            get { return ProtocolAuthentication.ResolveLoginName(Credentials.Smtp?.LoginName, SenderAccount.Email); }
+            get
+            {
+                return ProtocolAuthentication.ResolveLoginName(
+                    Credentials.Smtp?.LoginName,
+                    SenderAccount.Email
+                );
+            }
         }
 
         /// <summary>

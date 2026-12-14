@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using UzonMail.CorePlugin.Controllers.Emails.DTOs;
+using UzonMail.CorePlugin.Services.Credentials;
 using UzonMail.CorePlugin.Services.Emails;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailReceiving;
@@ -15,6 +17,62 @@ public sealed class EmailAccountManagementServiceQueryTests
 {
     private const long OwnerUserId = 10;
     private const long OrganizationId = 20;
+
+    [TestMethod]
+    public async Task UpdateAsync_PreservesClearedLoginAndConfirmsChangedServer()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var selected = await SeedAccountsAsync(database.Db);
+        var recommendations = new MailServerRecommendationService(database.Db);
+        var service = new EmailAccountManagementService(
+            database.Db,
+            null!,
+            new AccountCredentialService(database.Db, new TestCredentialProtector()),
+            recommendations
+        );
+        var request = new EmailAccountWriteDto
+        {
+            EmailGroupId = selected.EmailGroupId,
+            ConfigurationKind = EmailAccountConfigurationKind.Basic,
+            Sender = new()
+            {
+                IsEnabled = true,
+                SmtpCredential = new()
+                {
+                    Host = "custom.test",
+                    Port = 2525,
+                    LoginName = ""
+                }
+            },
+            Receiving = new() { IsEnabled = true }
+        };
+        var updated = await service.UpdateAsync(OwnerUserId, selected.Id, request);
+        Assert.AreEqual("", updated.Sender!.SmtpCredential!.LoginName);
+        Assert.AreEqual("custom.test", updated.Sender.SmtpCredential.Host);
+        Assert.AreEqual(
+            "custom.test",
+            (await database.Db.SmtpInfos.AsNoTracking().SingleAsync()).Host
+        );
+        await recommendations.ConfirmSmtpAsync(
+            selected.Email,
+            new ProtocolCredentialInput("newer.test", 465, ConnectionSecurity.SSL, null, null)
+        );
+        request.Sender.SmtpCredential.Password = "new-password";
+        await service.UpdateAsync(OwnerUserId, selected.Id, request);
+        Assert.AreEqual(
+            "newer.test",
+            (await database.Db.SmtpInfos.AsNoTracking().SingleAsync()).Host
+        );
+    }
+
+    private sealed class TestCredentialProtector : ICredentialProtector
+    {
+        public string ActiveKeyVersion => "test";
+
+        public ProtectedCredential Protect(string plaintext) => new(plaintext, ActiveKeyVersion);
+
+        public string Unprotect(string ciphertext, string keyVersion) => ciphertext;
+    }
 
     [TestMethod]
     public async Task GetAsync_AppliesFiltersBeforeEmailAccountDtoProjection()

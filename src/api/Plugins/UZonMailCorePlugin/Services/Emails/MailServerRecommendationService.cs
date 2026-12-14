@@ -10,21 +10,35 @@ namespace UzonMail.CorePlugin.Services.Emails;
 public sealed class MailServerRecommendationService(SqlContext db) : IScopedService
 {
     /// <summary>确认 SMTP 连接参数，邮箱和域名均可作为域名输入。</summary>
-    public Task ConfirmSmtpAsync(string emailOrDomain, ProtocolCredentialInput input,
-        CancellationToken cancellationToken = default, bool? enableSsl = null) =>
-        ConfirmAsync(true, emailOrDomain, input, cancellationToken, enableSsl);
+    public Task ConfirmSmtpAsync(
+        string emailOrDomain,
+        ProtocolCredentialInput input,
+        CancellationToken cancellationToken = default,
+        bool? enableSsl = null
+    ) => ConfirmAsync(true, emailOrDomain, input, cancellationToken, enableSsl);
 
     /// <summary>确认 IMAP 连接参数，邮箱和域名均可作为域名输入。</summary>
-    public Task ConfirmImapAsync(string emailOrDomain, ProtocolCredentialInput input,
-        CancellationToken cancellationToken = default) =>
-        ConfirmAsync(false, emailOrDomain, input, cancellationToken, null);
+    public Task ConfirmImapAsync(
+        string emailOrDomain,
+        ProtocolCredentialInput input,
+        CancellationToken cancellationToken = default
+    ) => ConfirmAsync(false, emailOrDomain, input, cancellationToken, null);
 
-    private async Task ConfirmAsync(bool isSmtp, string emailOrDomain, ProtocolCredentialInput input,
-        CancellationToken cancellationToken, bool? enableSsl)
+    private async Task ConfirmAsync(
+        bool isSmtp,
+        string emailOrDomain,
+        ProtocolCredentialInput input,
+        CancellationToken cancellationToken,
+        bool? enableSsl
+    )
     {
         var domain = MailServerInfoGuess.Domain(emailOrDomain);
-        if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(input.Host)
-            || input.Port is <= 0 or > 65535 || !Enum.IsDefined(input.ConnectionSecurity))
+        if (
+            string.IsNullOrWhiteSpace(domain)
+            || string.IsNullOrWhiteSpace(input.Host)
+            || input.Port is <= 0 or > 65535
+            || !Enum.IsDefined(input.ConnectionSecurity)
+        )
             throw new KnownException("服务器推荐配置无效");
         // 表名和附加列只来自固定常量，所有外部输入使用数据库参数。
         var table = isSmtp ? "SmtpInfos" : "ImapInfos";
@@ -37,9 +51,16 @@ public sealed class MailServerRecommendationService(SqlContext db) : IScopedServ
             ON CONFLICT ("Domain") DO UPDATE SET "Host" = excluded."Host", "Port" = excluded."Port",
                 "ConnectionSecurity" = excluded."ConnectionSecurity", "IsDeleted" = false{{extraUpdate}}
             """;
-        object[] parameters = [domain, input.Host.Trim(), input.Port, (int)input.ConnectionSecurity,
-            new SmtpInfo().ObjectId, DateTime.UtcNow,
-            enableSsl ?? input.ConnectionSecurity != ConnectionSecurity.None];
+        object[] parameters =
+        [
+            domain,
+            input.Host.Trim(),
+            input.Port,
+            (int)input.ConnectionSecurity,
+            new SmtpInfo().ObjectId,
+            DateTime.UtcNow,
+            enableSsl ?? input.ConnectionSecurity != ConnectionSecurity.None
+        ];
         await db.Database.ExecuteSqlRawAsync(sql, parameters, cancellationToken);
     }
 }

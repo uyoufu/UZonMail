@@ -12,59 +12,13 @@ namespace UzonMail.CorePlugin.Services.Emails;
 /// 邮箱身份及其独立发送、收件能力的唯一写入边界。
 /// 凭据写入委托给 <see cref="AccountCredentialService"/>，防止敏感字段流入读取模型。
 /// </summary>
-public sealed class EmailAccountManagementService(
+public sealed partial class EmailAccountManagementService(
     SqlContext db,
     EmailAccountService emailAccountService,
     AccountCredentialService credentialService,
     MailServerRecommendationService recommendations
 ) : IScopedService
 {
-    public async Task<List<EmailAccountDto>> GetAsync(
-        long userId,
-        long? emailGroupId,
-        string? filter,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var emailAccounts = QueryEmailAccounts(userId);
-        if (emailGroupId.HasValue)
-            emailAccounts = emailAccounts.Where(x => x.EmailGroupId == emailGroupId.Value);
-        if (!string.IsNullOrWhiteSpace(filter))
-        {
-            var normalizedFilter = filter.Trim().ToLowerInvariant();
-            emailAccounts = emailAccounts.Where(x =>
-                x.Email.ToLower().Contains(normalizedFilter)
-                || (x.Name != null && x.Name.ToLower().Contains(normalizedFilter))
-            );
-        }
-
-        return await SelectDtos(emailAccounts.OrderBy(x => x.Email)).ToListAsync(cancellationToken);
-    }
-
-    public async Task<EmailAccountDto> GetAsync(
-        long userId,
-        long emailAccountId,
-        CancellationToken cancellationToken = default
-    ) =>
-        await SelectDtos(QueryEmailAccounts(userId).Where(x => x.Id == emailAccountId))
-            .FirstOrDefaultAsync(cancellationToken) ?? throw new KnownException("邮箱账户不存在");
-
-    public async Task<List<SenderEmailAccountOptionDto>> GetSenderOptionsAsync(
-        long userId,
-        CancellationToken cancellationToken = default
-    ) =>
-        await db
-            .SenderAccounts.AsNoTracking()
-            .Where(x => x.EmailAccount.UserId == userId)
-            .OrderBy(x => x.EmailAccount.Email)
-            .Select(x => new SenderEmailAccountOptionDto(
-                x.Id,
-                x.EmailAccount.Email,
-                x.EmailAccount.Name,
-                x.EmailAccount.Description
-            ))
-            .ToListAsync(cancellationToken);
-
     public async Task<EmailAccountDto> CreateAsync(
         long userId,
         long organizationId,
@@ -193,88 +147,6 @@ public sealed class EmailAccountManagementService(
 
         await db.SaveChangesAsync(cancellationToken);
     }
-
-    private IQueryable<EmailAccount> QueryEmailAccounts(long userId) =>
-        db.EmailAccounts.AsNoTracking().Where(x => x.UserId == userId);
-
-    /// <summary>
-    /// 在实体筛选完成后再构造读取模型，避免 EF Core 对 record 构造结果继续筛选时失去成员绑定。
-    /// </summary>
-    private IQueryable<EmailAccountDto> SelectDtos(IQueryable<EmailAccount> emailAccounts) =>
-        emailAccounts.Select(x => new EmailAccountDto(
-            x.Id,
-            x.EmailGroupId,
-            x.Email,
-            x.Name,
-            x.Description,
-            x.Remark,
-            x.SenderAccount == null
-                ? null
-                : new EmailAccountSenderCapabilityDto(
-                    x.SenderAccount.Id,
-                    x.SenderAccount.Protocol,
-                    x.SenderAccount.Status,
-                    x.SenderAccount.ValidationFailureReason,
-                    x.SenderAccount.ProxyId,
-                    x.SenderAccount.MaxSendCountPerDay,
-                    x.SenderAccount.SentTotalToday,
-                    x.SenderAccount.ReplyToEmails,
-                    db.SenderAccountSmtpCredentials.Any(c =>
-                        c.SenderAccountId == x.SenderAccount.Id
-                    ),
-                    db.SenderAccountSmtpCredentials.Where(c =>
-                        c.SenderAccountId == x.SenderAccount.Id
-                    )
-                        .Select(c => new EmailAccountProtocolCredentialDto(
-                            c.Host,
-                            c.Port,
-                            c.ConnectionSecurity,
-                            c.LoginName
-                        ))
-                        .FirstOrDefault()
-                ),
-            x.ReceivingAccount == null
-                ? null
-                : new EmailAccountReceivingCapabilityDto(
-                    x.ReceivingAccount.Id,
-                    x.ReceivingAccount.Protocol,
-                    x.ReceivingAccount.Status,
-                    x.ReceivingAccount.ContentRetentionDays,
-                    x.ReceivingAccount.LastConnectedAtUtc,
-                    x.ReceivingAccount.LastError,
-                    db.ReceivingAccountImapCredentials.Any(c =>
-                        c.ReceivingAccountId == x.ReceivingAccount.Id
-                    ),
-                    db.ReceivingAccountImapCredentials.Where(c =>
-                        c.ReceivingAccountId == x.ReceivingAccount.Id
-                    )
-                        .Select(c => new EmailAccountProtocolCredentialDto(
-                            c.Host,
-                            c.Port,
-                            c.ConnectionSecurity,
-                            c.LoginName
-                        ))
-                        .FirstOrDefault()
-                ),
-            x.OAuthCredential == null ? null : x.OAuthCredential.ApplicationSource,
-            x.OAuthCredential != null
-                && x.OAuthCredential.EncryptedRefreshToken != null
-                && x.OAuthCredential.EncryptedRefreshToken != ""
-        ));
-
-    private async Task<EmailAccount> FindOwnedAccountAsync(
-        long userId,
-        long emailAccountId,
-        CancellationToken cancellationToken
-    ) =>
-        await db
-            .EmailAccounts.Include(x => x.SenderAccount)
-            .Include(x => x.ReceivingAccount)
-            .Include(x => x.OAuthCredential)
-            .FirstOrDefaultAsync(
-                x => x.Id == emailAccountId && x.UserId == userId,
-                cancellationToken
-            ) ?? throw new KnownException("邮箱账户不存在");
 
     private async Task ApplyCapabilitiesAsync(
         EmailAccount emailAccount,
@@ -411,61 +283,73 @@ public sealed class EmailAccountManagementService(
     )
     {
         if (senderAccount != null)
-        {
-            if (request.Sender.SmtpCredential != null)
-            {
-                var credential = request.Sender.SmtpCredential;
-                var connectionChanged = await credentialService.SetSmtpCredentialAsync(
-                    senderAccount,
-                    new ProtocolCredentialInput(
-                        credential.Host,
-                        credential.Port,
-                        credential.ConnectionSecurity,
-                        credential.LoginName,
-                        credential.Password
-                    ),
-                    emailAccount.Email,
-                    cancellationToken
-                );
-                if (connectionChanged)
-                    await recommendations.ConfirmSmtpAsync(emailAccount.Email,
-                        new ProtocolCredentialInput(credential.Host, credential.Port, credential.ConnectionSecurity, null, null), cancellationToken);
-            }
-            else if (!await HasSmtpCredentialAsync(senderAccount.Id, cancellationToken))
-            {
-                throw new KnownException("启用 SMTP 发件设置时必须填写凭据");
-            }
-        }
-
+            await ApplySmtpCredentialAsync(
+                emailAccount.Email,
+                senderAccount,
+                request.Sender.SmtpCredential,
+                cancellationToken
+            );
         if (receivingAccount == null)
             return;
-        if (request.Receiving.ImapCredential != null)
+        var credential = request.Receiving.ImapCredential;
+        if (credential != null)
         {
-            var credential = request.Receiving.ImapCredential;
+            var input = new ProtocolCredentialInput(
+                credential.Host,
+                credential.Port,
+                credential.ConnectionSecurity,
+                credential.LoginName,
+                credential.Password
+            );
             var connectionChanged = await credentialService.SetImapCredentialAsync(
                 receivingAccount,
-                new ProtocolCredentialInput(
-                    credential.Host,
-                    credential.Port,
-                    credential.ConnectionSecurity,
-                    credential.LoginName,
-                    credential.Password
-                ),
+                input,
                 emailAccount.Email,
                 cancellationToken
             );
             if (connectionChanged)
-                await recommendations.ConfirmImapAsync(emailAccount.Email,
-                    new ProtocolCredentialInput(credential.Host, credential.Port, credential.ConnectionSecurity, null, null), cancellationToken);
+                await recommendations.ConfirmImapAsync(
+                    emailAccount.Email,
+                    input,
+                    cancellationToken
+                );
             return;
         }
-
         if (await HasImapCredentialAsync(receivingAccount.Id, cancellationToken))
             return;
-
-        // 收件能力默认存在，但允许用户稍后补齐 IMAP 凭据，避免影响发件账号创建。
+        // 收件能力默认存在，允许稍后补齐 IMAP 凭据。
         receivingAccount.Status = ReceivingAccountStatus.ConfigurationRequired;
         receivingAccount.LastError = "IMAP 凭据未配置";
+    }
+
+    private async Task ApplySmtpCredentialAsync(
+        string email,
+        SenderAccount senderAccount,
+        SmtpCredentialWriteDto? credential,
+        CancellationToken cancellationToken
+    )
+    {
+        if (credential == null)
+        {
+            if (!await HasSmtpCredentialAsync(senderAccount.Id, cancellationToken))
+                throw new KnownException("启用 SMTP 发件设置时必须填写凭据");
+            return;
+        }
+        var input = new ProtocolCredentialInput(
+            credential.Host,
+            credential.Port,
+            credential.ConnectionSecurity,
+            credential.LoginName,
+            credential.Password
+        );
+        var connectionChanged = await credentialService.SetSmtpCredentialAsync(
+            senderAccount,
+            input,
+            email,
+            cancellationToken
+        );
+        if (connectionChanged)
+            await recommendations.ConfirmSmtpAsync(email, input, cancellationToken);
     }
 
     private async Task<SenderAccount> GetOrCreateSenderAsync(
@@ -577,24 +461,6 @@ public sealed class EmailAccountManagementService(
             x => x.ReceivingAccountId == receivingAccountId,
             cancellationToken
         );
-
-    private async Task EnsureEmailAccountGroupAsync(
-        long userId,
-        long emailGroupId,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            !await db.EmailGroups.AnyAsync(
-                x =>
-                    x.Id == emailGroupId
-                    && x.UserId == userId
-                    && x.Category == EmailGroupCategory.EmailAccount,
-                cancellationToken
-            )
-        )
-            throw new KnownException("邮箱账户分组不存在");
-    }
 
     private static void ValidateConfiguration(EmailAccountWriteDto request)
     {

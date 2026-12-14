@@ -109,6 +109,8 @@ public sealed class SmtpCredentialWriteDto
     public string Host { get; set; } = string.Empty;
     public int Port { get; set; } = 465;
     public ConnectionSecurity ConnectionSecurity { get; set; } = ConnectionSecurity.SSL;
+
+    /// <summary>空值保存为空字符串，认证时使用账户邮箱地址。</summary>
     public string? LoginName { get; set; }
     public string? Password { get; set; }
 }
@@ -118,6 +120,8 @@ public sealed class ImapCredentialWriteDto
     public string Host { get; set; } = string.Empty;
     public int Port { get; set; } = 993;
     public ConnectionSecurity ConnectionSecurity { get; set; } = ConnectionSecurity.SSL;
+
+    /// <summary>空值保存为空字符串，认证时使用账户邮箱地址。</summary>
     public string? LoginName { get; set; }
     public string? Password { get; set; }
 }

@@ -48,8 +48,11 @@ public sealed partial class AccountCredentialService(
             x => x.SenderAccountId == senderAccount.Id,
             cancellationToken
         );
-        var connectionChanged = credential == null || credential.Host != input.Host.Trim()
-            || credential.Port != input.Port || credential.ConnectionSecurity != input.ConnectionSecurity;
+        var connectionChanged =
+            credential == null
+            || credential.Host != input.Host.Trim()
+            || credential.Port != input.Port
+            || credential.ConnectionSecurity != input.ConnectionSecurity;
         if (credential == null)
         {
             RequireNewPassword(input.Password);
@@ -91,8 +94,11 @@ public sealed partial class AccountCredentialService(
             x => x.ReceivingAccountId == receivingAccount.Id,
             cancellationToken
         );
-        var connectionChanged = credential == null || credential.Host != input.Host.Trim()
-            || credential.Port != input.Port || credential.ConnectionSecurity != input.ConnectionSecurity;
+        var connectionChanged =
+            credential == null
+            || credential.Host != input.Host.Trim()
+            || credential.Port != input.Port
+            || credential.ConnectionSecurity != input.ConnectionSecurity;
         if (credential == null)
         {
             RequireNewPassword(input.Password);

@@ -8,7 +8,9 @@ public static class ProtocolAuthentication
     /// <summary>登录名为空时使用邮箱地址，两者均为空时拒绝认证。</summary>
     public static string ResolveLoginName(string? loginName, string accountEmail)
     {
-        var resolved = string.IsNullOrWhiteSpace(loginName) ? accountEmail.Trim() : loginName.Trim();
+        var resolved = string.IsNullOrWhiteSpace(loginName)
+            ? accountEmail.Trim()
+            : loginName.Trim();
         if (string.IsNullOrWhiteSpace(resolved))
             throw new KnownException("邮箱地址不能为空");
         return resolved;
