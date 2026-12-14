@@ -5,6 +5,25 @@ description: This page contains all historical releases of UzonMail. UzonMail is
 permalink: /en/downloads
 ---
 
+## 0.24.2
+
+> Release Date: 2026-12-14
+
+### Bug Fixes
+
+1. Blank SMTP and IMAP login names now stay blank when saved. The email address is used as a fallback only during authentication.
+2. Server recommendations now preserve saved SMTP and IMAP credentials. Saving a confirmed recommendation updates the existing entry for the same domain, and domain normalization prevents duplicate recommendations.
+
+### Downloads
+
+[uzonmail-desktop-win-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.2.0.zip)
+
+[uzonmail-service-win-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.2.0.zip)
+
+[uzonmail-service-linux-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.2.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.24.1
 
 > Release Date: 2026-12-13

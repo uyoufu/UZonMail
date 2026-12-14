@@ -5,7 +5,8 @@ using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.Emails
 {
-    public class SmtpInfoService(SqlContext db) : IScopedService
+    public class SmtpInfoService(SqlContext db, MailServerRecommendationService recommendations)
+        : IScopedService
     {
         /// <summary>
         /// 更新 Smtp 信息
@@ -14,24 +15,19 @@ namespace UzonMail.CorePlugin.Services.Emails
         /// <returns></returns>
         public async Task<SmtpInfo> UpdateSmtpInfo(SmtpInfo smtpInfo)
         {
-            // domain 只取 @ 后面部分
-            smtpInfo.Domain = MailServerInfoGuess.Domain(smtpInfo.Domain);
-            var existOne = await db.SmtpInfos.FirstOrDefaultAsync(x => x.Domain == smtpInfo.Domain);
-            if (existOne == null)
-            {
-                db.SmtpInfos.Add(smtpInfo);
-                existOne = smtpInfo;
-            }
-            else
-            {
-                existOne.Host = smtpInfo.Host;
-                existOne.Port = smtpInfo.Port;
-                existOne.ConnectionSecurity = smtpInfo.ConnectionSecurity;
-                existOne.EnableSSL = smtpInfo.EnableSSL;
-            }
-
-            await db.SaveChangesAsync();
-            return existOne;
+            var domain = MailServerInfoGuess.Domain(smtpInfo.Domain);
+            await recommendations.ConfirmSmtpAsync(
+                domain,
+                new ProtocolCredentialInput(
+                    smtpInfo.Host,
+                    smtpInfo.Port,
+                    smtpInfo.ConnectionSecurity,
+                    null,
+                    null
+                ),
+                enableSsl: smtpInfo.EnableSSL
+            );
+            return await db.SmtpInfos.AsNoTracking().SingleAsync(x => x.Domain == domain);
         }
 
         /// <summary>

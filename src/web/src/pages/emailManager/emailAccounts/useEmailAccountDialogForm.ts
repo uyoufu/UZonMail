@@ -89,13 +89,15 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
       : hasSmtpServer.value &&
         (hasExistingSmtpCredential.value || (hasSmtpChanges.value && isSmtpCredentialComplete.value))
   )
-  const isReceivingEnabled = computed(() =>
-    form.value.receiving.isEnabled
-  )
+  const isReceivingEnabled = computed(() => form.value.receiving.isEnabled)
   const shouldValidateSmtpDraft = computed(() => hasSmtpChanges.value && hasSmtpServer.value)
-  const shouldValidateImapDraft = computed(() => isReceivingEnabled.value && hasImapChanges.value && hasImapServer.value)
+  const shouldValidateImapDraft = computed(
+    () => isReceivingEnabled.value && hasImapChanges.value && hasImapServer.value
+  )
   const shouldWriteSmtpCredential = computed(() => isBasic.value && isSenderEnabled.value && hasSmtpChanges.value)
-  const shouldWriteImapCredential = computed(() => isBasic.value && isReceivingEnabled.value && hasImapChanges.value && isImapCredentialComplete.value)
+  const shouldWriteImapCredential = computed(
+    () => isBasic.value && isReceivingEnabled.value && hasImapChanges.value && isImapCredentialComplete.value
+  )
   const shouldSendMicrosoftGraphApplication = computed(
     () => !isEditing.value || form.value.replaceMicrosoftGraphApplication
   )
@@ -197,6 +199,11 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
     credential: IProtocolCredentialForm,
     guess: IProtocolCredentialRecommendation
   ) {
+    const existingCredential =
+      protocol === MailProtocol.Smtp
+        ? options.account.value?.sender?.smtpCredential
+        : options.account.value?.receiving?.imapCredential
+    if (existingCredential) return
     const changedFields = manuallyChangedFields[protocol]
     // 新建 Basic 时，手动清空 SMTP 主机表示只配置收件。
     const canReplaceEmptyHost = !isCreatingBasic.value || protocol !== MailProtocol.Smtp
@@ -315,3 +322,4 @@ function toCredentialWrite(credential: IProtocolCredentialForm) {
     connectionSecurity: credential.connectionSecurity
   }
 }
+

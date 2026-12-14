@@ -185,7 +185,7 @@ public sealed class EmailAccountModelTests
     }
 
     [TestMethod]
-    public async Task PasswordCredentials_UseAccountEmailWhenLoginNameIsBlank()
+    public async Task PasswordCredentials_PreserveBlankLoginNames()
     {
         await using var connection = await OpenConnectionAsync();
         await using var db = CreateContext(connection);
@@ -216,11 +216,11 @@ public sealed class EmailAccountModelTests
         );
 
         Assert.AreEqual(
-            "sender@example.com",
+            string.Empty,
             db.SenderAccountSmtpCredentials.Local.Single().LoginName
         );
         Assert.AreEqual(
-            "receiver@example.com",
+            string.Empty,
             db.ReceivingAccountImapCredentials.Local.Single().LoginName
         );
     }

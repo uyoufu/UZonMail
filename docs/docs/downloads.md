@@ -5,6 +5,25 @@ description: 本页收录了宇正群邮所有历史发布版本。宇正群邮�
 permalink: /downloads
 ---
 
+## 0.24.2
+
+> 更新时期: 2026-12-14
+
+### Bug 修复
+
+1. SMTP 和 IMAP 登录名留空时，保存后会保持为空，仅在身份验证时使用邮箱地址作为默认登录名。
+2. 服务器推荐会保留已保存的 SMTP 和 IMAP 登录凭据。保存已确认的推荐时，系统会更新同一域名的已有推荐，并根据规范化后的域名去重。
+
+### 下载地址
+
+[uzonmail-desktop-win-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.2.0.zip)
+
+[uzonmail-service-win-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.2.0.zip)
+
+[uzonmail-service-linux-x64-0.24.2.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.2.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.24.1
 
 > 更新时期: 2026-12-13

@@ -34,7 +34,8 @@ public sealed partial class AccountCredentialService(
 {
     private const string MicrosoftScopes = "openid offline_access Mail.Send Mail.Read";
 
-    public async Task SetSmtpCredentialAsync(
+    /// <summary>保存用户输入，返回连接参数是否新增或改变。空登录名按空字符串保存。</summary>
+    public async Task<bool> SetSmtpCredentialAsync(
         SenderAccount senderAccount,
         ProtocolCredentialInput input,
         string defaultLoginName,
@@ -42,10 +43,16 @@ public sealed partial class AccountCredentialService(
     )
     {
         ValidateConnection(input);
+        _ = ProtocolAuthentication.ResolveLoginName(input.LoginName, defaultLoginName);
         var credential = await db.SenderAccountSmtpCredentials.FirstOrDefaultAsync(
             x => x.SenderAccountId == senderAccount.Id,
             cancellationToken
         );
+        var connectionChanged =
+            credential == null
+            || credential.Host != input.Host.Trim()
+            || credential.Port != input.Port
+            || credential.ConnectionSecurity != input.ConnectionSecurity;
         if (credential == null)
         {
             RequireNewPassword(input.Password);
@@ -56,7 +63,7 @@ public sealed partial class AccountCredentialService(
         credential.Host = input.Host.Trim();
         credential.Port = input.Port;
         credential.ConnectionSecurity = input.ConnectionSecurity;
-        credential.LoginName = ResolveLoginName(input.LoginName, defaultLoginName);
+        credential.LoginName = input.LoginName?.Trim() ?? string.Empty;
         if (input.Password != null)
         {
             RejectMaskedSecret(input.Password);
@@ -67,9 +74,11 @@ public sealed partial class AccountCredentialService(
         credential.CredentialUpdatedAtUtc = DateTime.UtcNow;
         senderAccount.Status = SenderAccountStatus.Unverified;
         senderAccount.ValidationFailureReason = null;
+        return connectionChanged;
     }
 
-    public async Task SetImapCredentialAsync(
+    /// <summary>保存用户输入，返回连接参数是否新增或改变。空登录名按空字符串保存。</summary>
+    public async Task<bool> SetImapCredentialAsync(
         ReceivingAccount receivingAccount,
         ProtocolCredentialInput input,
         string defaultLoginName,
@@ -77,6 +86,7 @@ public sealed partial class AccountCredentialService(
     )
     {
         ValidateConnection(input);
+        _ = ProtocolAuthentication.ResolveLoginName(input.LoginName, defaultLoginName);
         if (receivingAccount.AuthenticationMethod != AuthenticationMethod.Password)
             throw new KnownException("OAuth2 IMAP 凭据暂未开放");
 
@@ -84,6 +94,11 @@ public sealed partial class AccountCredentialService(
             x => x.ReceivingAccountId == receivingAccount.Id,
             cancellationToken
         );
+        var connectionChanged =
+            credential == null
+            || credential.Host != input.Host.Trim()
+            || credential.Port != input.Port
+            || credential.ConnectionSecurity != input.ConnectionSecurity;
         if (credential == null)
         {
             RequireNewPassword(input.Password);
@@ -97,7 +112,7 @@ public sealed partial class AccountCredentialService(
         credential.Host = input.Host.Trim();
         credential.Port = input.Port;
         credential.ConnectionSecurity = input.ConnectionSecurity;
-        credential.LoginName = ResolveLoginName(input.LoginName, defaultLoginName);
+        credential.LoginName = input.LoginName?.Trim() ?? string.Empty;
         if (input.Password != null)
         {
             RejectMaskedSecret(input.Password);
@@ -108,6 +123,7 @@ public sealed partial class AccountCredentialService(
         credential.CredentialUpdatedAtUtc = DateTime.UtcNow;
         receivingAccount.Status = ReceivingAccountStatus.Unverified;
         receivingAccount.LastError = null;
+        return connectionChanged;
     }
 
     public async Task<EmailAccountOAuthCredential> ConfigureMicrosoftOAuthAsync(
@@ -171,16 +187,6 @@ public sealed partial class AccountCredentialService(
             throw new KnownException("服务器地址不能为空");
         if (input.Port is <= 0 or > 65535)
             throw new KnownException("端口必须在 1 到 65535 之间");
-    }
-
-    private static string ResolveLoginName(string? loginName, string defaultLoginName)
-    {
-        var resolvedLoginName = string.IsNullOrWhiteSpace(loginName)
-            ? defaultLoginName.Trim()
-            : loginName.Trim();
-        if (string.IsNullOrWhiteSpace(resolvedLoginName))
-            throw new KnownException("邮箱地址不能为空");
-        return resolvedLoginName;
     }
 
     private static void RequireNewPassword(string? password)

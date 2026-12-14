@@ -145,6 +145,17 @@ public sealed class ImapIdleCoordinator(
         var credential =
             await db
                 .ReceivingAccountImapCredentials.AsNoTracking()
+                .Select(x => new
+                {
+                    x.ReceivingAccountId,
+                    x.Host,
+                    x.Port,
+                    x.ConnectionSecurity,
+                    x.LoginName,
+                    x.EncryptedPassword,
+                    x.EncryptionKeyVersion,
+                    AccountEmail = x.ReceivingAccount.EmailAccount.Email
+                })
                 .FirstOrDefaultAsync(
                     x => x.ReceivingAccountId == account.ReceivingAccountId,
                     stoppingToken
@@ -166,7 +177,11 @@ public sealed class ImapIdleCoordinator(
             credential.EncryptedPassword,
             credential.EncryptionKeyVersion
         );
-        await client.AuthenticateAsync(credential.LoginName, password, stoppingToken);
+        await client.AuthenticateAsync(
+            ProtocolAuthentication.ResolveLoginName(credential.LoginName, credential.AccountEmail),
+            password,
+            stoppingToken
+        );
         await ImapClientIdentification.IdentifyAsync(client, stoppingToken);
         await client.Inbox.OpenAsync(FolderAccess.ReadOnly, stoppingToken);
 

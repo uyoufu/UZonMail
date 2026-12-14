@@ -106,7 +106,14 @@ public sealed class ReceivingAccountValidationService(
             credential.ConnectionSecurity.ToMailKitSecureSocketOptions(),
             cancellationToken
         );
-        await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
+        await client.AuthenticateAsync(
+            ProtocolAuthentication.ResolveLoginName(
+                credential.LoginName,
+                account.EmailAccount.Email
+            ),
+            password,
+            cancellationToken
+        );
         await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }

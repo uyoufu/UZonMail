@@ -235,7 +235,7 @@ public sealed class ReplyToSendingTests
             .Options;
         await using var writeDb = new SqlContext(options);
         var accountId = await writeDb.EmailAccounts.Select(x => x.Id).SingleAsync();
-        var updated = await new EmailAccountManagementService(writeDb, null!, null!).UpdateAsync(
+        var updated = await new EmailAccountManagementService(writeDb, null!, null!, null!).UpdateAsync(
             OwnerId,
             accountId,
             new EmailAccountWriteDto
