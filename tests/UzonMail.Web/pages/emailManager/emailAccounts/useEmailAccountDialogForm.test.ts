@@ -94,7 +94,8 @@ describe('useEmailAccountDialogForm', () => {
       connectionSecurity: ConnectionSecurity.SSL
     })
 
-    dialogFormApi.form.value.sender.password = 'smtp-secret'
+    dialogFormApi.form.value.receiving.isEnabled = false
+    dialogFormApi.sharedCredentials.value.password = 'smtp-secret'
     dialogFormApi.onCredentialFieldChanged(MailProtocol.Smtp, CredentialField.Password)
     const senderOnlyRequest = dialogFormApi.toWriteRequest()
     expect(senderOnlyRequest.sender.isEnabled).toBe(true)
@@ -103,7 +104,7 @@ describe('useEmailAccountDialogForm', () => {
     expect(senderOnlyRequest.sender.smtpCredential?.loginName).toBeUndefined()
     expect(senderOnlyRequest.sender).not.toHaveProperty('weight')
 
-    dialogFormApi.form.value.receiving.password = 'imap-secret'
+    dialogFormApi.form.value.receiving.isEnabled = true
     dialogFormApi.onCredentialFieldChanged(MailProtocol.Imap, CredentialField.Password)
     const completeRequest = dialogFormApi.toWriteRequest()
     expect(completeRequest.receiving.isEnabled).toBe(true)
@@ -124,7 +125,7 @@ describe('useEmailAccountDialogForm', () => {
 
     dialogFormApi.form.value.sender.host = ''
     dialogFormApi.onCredentialFieldChanged(MailProtocol.Smtp, CredentialField.Host)
-    expect(dialogFormApi.form.value.sender.host).toBe('smtp.provider.test')
+    expect(dialogFormApi.form.value.sender.host).toBe('')
     wrapper.unmount()
   })
 

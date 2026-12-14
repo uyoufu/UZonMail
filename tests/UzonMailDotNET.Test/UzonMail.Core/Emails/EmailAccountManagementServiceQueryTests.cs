@@ -21,7 +21,7 @@ public sealed class EmailAccountManagementServiceQueryTests
     {
         await using var testDatabase = await SqliteTestDatabase.CreateAsync();
         var selectedAccount = await SeedAccountsAsync(testDatabase.Db);
-        var service = new EmailAccountManagementService(testDatabase.Db, null!, null!);
+        var service = new EmailAccountManagementService(testDatabase.Db, null!, null!, null!);
 
         var matchingAccounts = await service.GetAsync(
             OwnerUserId,

@@ -130,7 +130,7 @@ public sealed class ImapReceivingSynchronizationService(
                 credential.EncryptedPassword,
                 credential.EncryptionKeyVersion
             );
-            await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
+            await client.AuthenticateAsync(ProtocolAuthentication.ResolveLoginName(credential.LoginName, receivingAccount.EmailAccount.Email), password, cancellationToken);
             await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
 
             var remoteFolders = GetSynchronizationFolders(client);

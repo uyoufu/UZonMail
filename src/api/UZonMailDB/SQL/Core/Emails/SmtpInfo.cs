@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using UzonMail.DB.SQL.Base;
 
 namespace UzonMail.DB.SQL.Core.Emails
@@ -5,7 +7,7 @@ namespace UzonMail.DB.SQL.Core.Emails
     /// <summary>
     /// Smtp配置
     /// </summary>
-    public class SmtpInfo : SqlId, IMailServerInfo
+    public class SmtpInfo : SqlId, IMailServerInfo, IEntityTypeConfiguration<SmtpInfo>
     {
         /// <summary>
         /// 域名
@@ -31,5 +33,10 @@ namespace UzonMail.DB.SQL.Core.Emails
         /// 是否需要身份验证
         /// </summary>
         public bool EnableSSL { get; set; } = false;
+
+        public void Configure(EntityTypeBuilder<SmtpInfo> builder)
+        {
+            builder.HasIndex(x => x.Domain).IsUnique();
+        }
     }
 }

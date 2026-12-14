@@ -197,6 +197,10 @@ export function useEmailAccountDialogForm(options: IUseEmailAccountDialogFormOpt
     credential: IProtocolCredentialForm,
     guess: IProtocolCredentialRecommendation
   ) {
+    const existingCredential = protocol === MailProtocol.Smtp
+      ? options.account.value?.sender?.smtpCredential
+      : options.account.value?.receiving?.imapCredential
+    if (existingCredential) return
     const changedFields = manuallyChangedFields[protocol]
     // 新建 Basic 时，手动清空 SMTP 主机表示只配置收件。
     const canReplaceEmptyHost = !isCreatingBasic.value || protocol !== MailProtocol.Smtp

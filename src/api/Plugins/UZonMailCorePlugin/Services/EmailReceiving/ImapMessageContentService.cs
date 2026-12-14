@@ -313,7 +313,10 @@ public sealed class ImapMessageContentService(
     )
     {
         var credential =
-            await db.ReceivingAccountImapCredentials.FirstOrDefaultAsync(
+            await db.ReceivingAccountImapCredentials.AsNoTracking().Select(x => new {
+                    x.ReceivingAccountId, x.Host, x.Port, x.ConnectionSecurity, x.LoginName,
+                    x.EncryptedPassword, x.EncryptionKeyVersion, AccountEmail = x.ReceivingAccount.EmailAccount.Email
+                }).FirstOrDefaultAsync(
                 x => x.ReceivingAccountId == receivingAccountId,
                 cancellationToken
             ) ?? throw new KnownException("IMAP 凭据未配置");
@@ -336,7 +339,7 @@ public sealed class ImapMessageContentService(
                 credential.EncryptedPassword,
                 credential.EncryptionKeyVersion
             );
-            await client.AuthenticateAsync(credential.LoginName, password, cancellationToken);
+            await client.AuthenticateAsync(ProtocolAuthentication.ResolveLoginName(credential.LoginName, credential.AccountEmail), password, cancellationToken);
             await ImapClientIdentification.IdentifyAsync(client, cancellationToken);
             return client;
         }

@@ -2446,6 +2446,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Domain")
+                        .IsUnique();
+
                     b.ToTable("SmtpInfos");
                 });
 

@@ -2371,6 +2371,9 @@ namespace UzonMail.DB.Migrations.SqLite
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Domain")
+                        .IsUnique();
+
                     b.ToTable("SmtpInfos");
                 });
 

@@ -15,7 +15,8 @@ namespace UzonMail.CorePlugin.Services.Emails;
 public sealed class EmailAccountManagementService(
     SqlContext db,
     EmailAccountService emailAccountService,
-    AccountCredentialService credentialService
+    AccountCredentialService credentialService,
+    MailServerRecommendationService recommendations
 ) : IScopedService
 {
     public async Task<List<EmailAccountDto>> GetAsync(
@@ -414,7 +415,7 @@ public sealed class EmailAccountManagementService(
             if (request.Sender.SmtpCredential != null)
             {
                 var credential = request.Sender.SmtpCredential;
-                await credentialService.SetSmtpCredentialAsync(
+                var connectionChanged = await credentialService.SetSmtpCredentialAsync(
                     senderAccount,
                     new ProtocolCredentialInput(
                         credential.Host,
@@ -426,6 +427,9 @@ public sealed class EmailAccountManagementService(
                     emailAccount.Email,
                     cancellationToken
                 );
+                if (connectionChanged)
+                    await recommendations.ConfirmSmtpAsync(emailAccount.Email,
+                        new ProtocolCredentialInput(credential.Host, credential.Port, credential.ConnectionSecurity, null, null), cancellationToken);
             }
             else if (!await HasSmtpCredentialAsync(senderAccount.Id, cancellationToken))
             {
@@ -438,7 +442,7 @@ public sealed class EmailAccountManagementService(
         if (request.Receiving.ImapCredential != null)
         {
             var credential = request.Receiving.ImapCredential;
-            await credentialService.SetImapCredentialAsync(
+            var connectionChanged = await credentialService.SetImapCredentialAsync(
                 receivingAccount,
                 new ProtocolCredentialInput(
                     credential.Host,
@@ -450,6 +454,9 @@ public sealed class EmailAccountManagementService(
                 emailAccount.Email,
                 cancellationToken
             );
+            if (connectionChanged)
+                await recommendations.ConfirmImapAsync(emailAccount.Email,
+                    new ProtocolCredentialInput(credential.Host, credential.Port, credential.ConnectionSecurity, null, null), cancellationToken);
             return;
         }
 
