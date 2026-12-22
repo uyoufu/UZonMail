@@ -3,7 +3,6 @@ title: Ubuntu
 icon: fab fa-ubuntu
 order: 4
 description: Guide to deploy UzonMail on Ubuntu (example uses Ubuntu 22.04 LTS).
-permalink: /en/guide/installation/ubuntu
 ---
 
 ::: tip

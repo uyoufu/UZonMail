@@ -37,6 +37,9 @@ export const EmailAccountImportField = {
 export type EmailAccountImportField =
   (typeof EmailAccountImportField)[keyof typeof EmailAccountImportField]
 
+/** Upper bound of the API's daily sending limit field. */
+export const maxDailySendLimit = 2_147_483_647
+
 export const EmailAccountImportIssueReason = {
   InvalidEmail: 'invalidEmail',
   CredentialRequired: 'credentialRequired',
@@ -269,7 +272,7 @@ function toBasicImportRequest(
   if (!isSenderEnabled && !isReceivingEnabled) return { reason: EmailAccountImportIssueReason.CredentialRequired }
 
   const dailyLimit = toOptionalInteger(row[EmailAccountImportField.DailyLimit], 0)
-  if (isSenderEnabled && (dailyLimit === null || dailyLimit < 0)) {
+  if (isSenderEnabled && (dailyLimit === null || dailyLimit < 0 || dailyLimit > maxDailySendLimit)) {
     return { reason: EmailAccountImportIssueReason.InvalidDailyLimit }
   }
 

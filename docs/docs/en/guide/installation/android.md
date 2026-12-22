@@ -3,7 +3,6 @@ title: Android
 icon: fab fa-android
 order: 7
 description: Notes about Android support for UzonMail.
-permalink: /en/guide/installation/android
 ---
 
 ::: tip

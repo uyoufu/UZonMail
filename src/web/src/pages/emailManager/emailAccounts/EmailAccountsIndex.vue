@@ -57,14 +57,14 @@
             label=""
             :tooltip="importExcelTooltip"
             :disable="!selectedGroup.id"
-            @click="onImportExcel"
+            @click="onImportExcel()"
           />
           <ImportBtn
             label=""
             icon="description"
             :tooltip="importTextTooltip"
             :disable="!selectedGroup.id"
-            @click="onImportText"
+            @click="onImportText()"
           />
         </div>
       </template>

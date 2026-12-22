@@ -10,7 +10,5 @@ export function splitString (str: string, userSeparators: string[] = []): string
   defaultSeparators.push(...userSeparators)
 
   const regex = new RegExp(defaultSeparators.join('|'), 'g')
-  const results = str.split(regex).filter((item) => item)
-  console.log('results', results)
-  return results
+  return str.split(regex).filter(Boolean)
 }

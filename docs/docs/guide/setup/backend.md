@@ -2,7 +2,6 @@
 title: 后端
 icon: sliders
 order: 1
-permalink: /guide/setup/backend
 ---
 
 本文介绍在进行服务器部署时，需要涉及到的配置修改。桌面端或者局域网内使用，可以忽略。

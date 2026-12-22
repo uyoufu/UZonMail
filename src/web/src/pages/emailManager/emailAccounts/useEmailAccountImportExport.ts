@@ -15,6 +15,7 @@ import {
   createEmailAccountTemplateExample,
   hasConfiguredProxy,
   mapLocalizedEmailAccountRows,
+  maxDailySendLimit,
   parseTextEmailAccountRows,
   toEmailAccountGroupExportRows,
   type IEmailAccountImportIssue,
@@ -72,7 +73,8 @@ export function useEmailAccountImportExport(
 
   async function onImportExcel(groupId = currentGroupId.value) {
     if (!groupId) return
-    const { data: sourceRows } = await readExcelCore({ sheetIndex: 0, selectSheet: true })
+    const { data: sourceRows, sheetName } = await readExcelCore({ sheetIndex: 0, selectSheet: true })
+    if (!sheetName) return
     const localizedRows = mapLocalizedEmailAccountRows(sourceRows, importMappers.value)
     const usableProxies = hasConfiguredProxy(localizedRows) ? (await getUsableProxies()).data : []
     const importResult = createBasicEmailAccountImportRequests(localizedRows, groupId, usableProxies)
@@ -199,7 +201,7 @@ export function useEmailAccountImportExport(
       case EmailAccountImportIssueReason.CredentialRequired:
         return t('accountManagement.emailAccount.importExport.issues.credentialRequired')
       case EmailAccountImportIssueReason.InvalidDailyLimit:
-        return t('accountManagement.emailAccount.importExport.issues.invalidDailyLimit')
+        return t('accountManagement.emailAccount.importExport.issues.invalidDailyLimit', { max: maxDailySendLimit })
       case EmailAccountImportIssueReason.InvalidRetentionDays:
         return t('accountManagement.emailAccount.importExport.issues.invalidRetentionDays')
       case EmailAccountImportIssueReason.ProxyNotFound:

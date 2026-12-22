@@ -51,13 +51,20 @@ namespace UzonMail.Utils.Web
         /// 其中，ITransientService、IScopedService、ISingletonService 可以是泛型接口
         /// IHostedService 是后台服务，会自动注册为单例
         /// </summary>
-        /// <typeparam name="T">通过指定类型,来注入所有实现该接口的单例。若要全部注册，只需传入 IService 即可</typeparam>
         /// <param name="services"></param>
         /// <returns></returns>
-        public static IServiceCollection AddServices(this IServiceCollection services)
+        public static IServiceCollection AddServices(this IServiceCollection services) =>
+            services.AddServices([]);
+
+        /// <summary>优先按插件执行顺序扫描服务，再按程序集名称扫描其余已加载的服务程序集。</summary>
+        /// <param name="services">服务集合。</param>
+        /// <param name="orderedPluginAssemblies">插件加载器排好序的程序集。</param>
+        public static IServiceCollection AddServices(
+            this IServiceCollection services,
+            IEnumerable<Assembly> orderedPluginAssemblies
+        )
         {
-            // 批量注入 Services 单例
-            var callingAssemblies = GetCandidateAssemblies();
+            var callingAssemblies = orderedPluginAssemblies.Union(GetCandidateAssemblies());
             foreach (var callingAssembly in callingAssemblies)
             {
                 ServiceUtils.AddServices(services, callingAssembly);

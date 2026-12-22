@@ -4,7 +4,6 @@ sidebar: false
 editLink: false
 comment: false
 description: UzonMail is an easy-to-use bulk email software. If you find it helpful, please consider sponsoring the author to support ongoing improvements.
-permalink: /en/sponsor
 ---
 
 <div class="column justify-center items-center">

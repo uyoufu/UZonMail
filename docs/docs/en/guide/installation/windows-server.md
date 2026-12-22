@@ -3,7 +3,6 @@ title: Windows Server
 icon: server
 order: 2
 description: Guide to install UzonMail on Windows Server, including runtime installation, download and service registration.
-permalink: /en/guide/installation/windows-server
 ---
 
 This section explains how to install UzonMail on Windows Server. The server installation has three main parts.

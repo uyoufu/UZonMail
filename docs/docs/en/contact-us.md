@@ -2,7 +2,6 @@
 title: Contact Us
 sidebar: false
 description: Find official contact information for UzonMail mass-mailing software, including technical support, issue reporting, QQ groups, WeChat public account, email, and GitHub — quickly resolve mailing issues and improve your experience.
-permalink: /en/contact-us
 ---
 
 ## 🌵 Feedback & Suggestions

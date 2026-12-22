@@ -80,6 +80,16 @@ namespace UzonMail.Utils.Plugin
         /// </summary>
         public int Priority => 0;
 
+        /// <summary>获取按插件依赖和优先级排好序的程序集，每个程序集只出现一次。</summary>
+        public IReadOnlyList<Assembly> GetPluginAssembliesInExecutionOrder()
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            return _plugins
+                .Select(plugin => plugin.Instance.GetType().Assembly)
+                .Distinct()
+                .ToArray();
+        }
+
         /// <summary>
         /// 按依赖和优先级顺序配置所有插件服务。
         /// </summary>

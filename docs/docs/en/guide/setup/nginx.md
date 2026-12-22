@@ -3,7 +3,6 @@ title: Nginx
 icon: hexagon-nodes
 order: 2
 description: Example Nginx reverse proxy configuration for UzonMail.
-permalink: /en/guide/setup/nginx
 ---
 
 If you use Nginx as a reverse proxy, consider the following configuration:

@@ -24,7 +24,7 @@ jobs:
       - name: 设置 Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ./docs/package-lock.json  # 指定依赖锁文件路径
 

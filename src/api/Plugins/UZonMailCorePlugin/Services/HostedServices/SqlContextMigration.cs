@@ -1,17 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using UzonMail.DB.SQL;
+using UzonMail.Utils.Plugin;
 
 namespace UzonMail.CorePlugin.Services.HostedServices
 {
-    public class SqlContextMigration(SqlContext db) : IScopedServiceAfterStarting
+    /// <summary>应用 Core 插件的数据库迁移。</summary>
+    public sealed class SqlContextMigration(SqlContext db) : IStartupDatabaseMigration
     {
-        public int Order => -10000;
-
-        public async Task ExecuteAsync(CancellationToken stoppingToken)
-        {
-            // 数据库迁移
-            db.Database.Migrate();
-            await db.Database.EnsureCreatedAsync(stoppingToken);
-        }
+        /// <inheritdoc />
+        public Task MigrateAsync(CancellationToken cancellationToken) =>
+            db.Database.MigrateAsync(cancellationToken);
     }
 }

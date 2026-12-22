@@ -3,7 +3,6 @@ title: Self-Hosted Postfix Mail Server
 icon: server
 order: 1
 description: Using `uzoncloud.com` as an example, this guide explains how to build a production-grade Postfix mail server on low-spec VPS (DNS, MX/SPF/DMARC/DKIM, Postfix + Dovecot + OpenDKIM, SMTPS/STARTTLS, user management, PTR/RDNS) suitable for use with UzonMail for bulk sending.
-permalink: /en/self-hosted/postfix
 ---
 
 On low-end VPS (1 CPU, 1GB RAM, 20GB disk) heavy mail stacks like Mailcow are impractical. This guide focuses on a lightweight Postfix-based setup that can reliably send mail.

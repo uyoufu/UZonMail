@@ -4,18 +4,22 @@
   "description": "uzon-mail docs",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
   "scripts": {
     "docs:build": "vuepress-vite build docs",
     "docs:clean-dev": "vuepress-vite dev docs --clean-cache",
     "docs:dev": "vuepress-vite dev docs",
+    "docs:test": "node --test tests/plugins/clean-urls.test.mjs",
     "docs:update-package": "npx vp-update"
   },
   "devDependencies": {
-    "@vuepress/bundler-vite": "2.0.0-rc.19",
-    "sass-embedded": "^1.83.0",
-    "vue": "^3.5.13",
-    "vuepress": "2.0.0-rc.19",
-    "vuepress-theme-hope": "2.0.0-rc.66"
+    "@vuepress/bundler-vite": "2.0.0-rc.33",
+    "sass-embedded": "1.108.2",
+    "vue": "3.5.48",
+    "vuepress": "2.0.0-rc.33",
+    "vuepress-theme-hope": "2.0.0-rc.112"
   },
   "dependencies": {
     "@waline/client": "^3.5.7"

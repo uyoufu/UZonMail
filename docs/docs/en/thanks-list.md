@@ -2,7 +2,6 @@
 editLink: false
 comment: false
 description: This page lists known sponsors and contributors for UzonMail. Thank you for your support!
-permalink: /en/thanks-list
 ---
 
 ## 🍉Acknowledgements

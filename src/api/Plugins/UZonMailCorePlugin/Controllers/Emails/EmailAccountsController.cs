@@ -4,6 +4,7 @@ using UzonMail.CorePlugin.Controllers.Emails.DTOs;
 using UzonMail.CorePlugin.Services.EmailReceiving;
 using UzonMail.CorePlugin.Services.Emails;
 using UzonMail.CorePlugin.Services.Settings;
+using UzonMail.Utils.Resources.Langs;
 using UzonMail.Utils.Web.Exceptions;
 using UzonMail.Utils.Web.ResponseModel;
 
@@ -63,23 +64,29 @@ public sealed class EmailAccountsController(
 
     [HttpPost("basic")]
     public Task<ResponseResult<EmailAccountDto>> CreateBasic(
-        [FromBody] EmailAccountWriteDto request,
+        [FromBody] EmailAccountWriteDto? request,
         CancellationToken cancellationToken = default
     ) => CreateAsync(EmailAccountConfigurationKind.Basic, request, cancellationToken);
 
     [HttpPost("microsoft-graph")]
     public Task<ResponseResult<EmailAccountDto>> CreateMicrosoftGraph(
-        [FromBody] EmailAccountWriteDto request,
+        [FromBody] EmailAccountWriteDto? request,
         CancellationToken cancellationToken = default
     ) => CreateAsync(EmailAccountConfigurationKind.MicrosoftGraph, request, cancellationToken);
 
     [HttpPut("{emailAccountId:long}")]
     public async Task<ResponseResult<EmailAccountDto>> Update(
         long emailAccountId,
-        [FromBody] EmailAccountWriteDto request,
+        [FromBody] EmailAccountWriteDto? request,
         CancellationToken cancellationToken = default
-    ) =>
-        (
+    )
+    {
+        if (request is not { Sender: not null, Receiving: not null } || !ModelState.IsValid)
+            return ResponseResult<EmailAccountDto>.Fail(
+                new LocalizedApiError(ApiErrorKey.InvalidRequest)
+            );
+
+        return (
             await accountManagementService.UpdateAsync(
                 tokenService.GetUserSqlId(),
                 emailAccountId,
@@ -87,6 +94,7 @@ public sealed class EmailAccountsController(
                 cancellationToken
             )
         ).ToSuccessResponse();
+    }
 
     [HttpPut("move")]
     public async Task<ResponseResult<bool>> Move(
@@ -151,10 +159,15 @@ public sealed class EmailAccountsController(
 
     private async Task<ResponseResult<EmailAccountDto>> CreateAsync(
         EmailAccountConfigurationKind configurationKind,
-        EmailAccountWriteDto request,
+        EmailAccountWriteDto? request,
         CancellationToken cancellationToken
     )
     {
+        if (request is not { Sender: not null, Receiving: not null } || !ModelState.IsValid)
+            return ResponseResult<EmailAccountDto>.Fail(
+                new LocalizedApiError(ApiErrorKey.InvalidRequest)
+            );
+
         request.ConfigurationKind = configurationKind;
         var emailAccount = await accountManagementService.CreateAsync(
             tokenService.GetUserSqlId(),
