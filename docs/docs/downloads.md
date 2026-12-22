@@ -4,6 +4,36 @@ editLink: false
 description: 本页收录了宇正群邮所有历史发布版本。宇正群邮是一款开源免费的邮件群发软件，支持邮件群发、邮件营销、邮箱爬取、变量替换等功能，兼容所有邮箱账号（含Outlook OAuth2），支持Windows、Linux、MacOS及服务器部署。多线程并发，支持多账号，性能强劲，持续迭代优化，被外贸、教育、财务等行业广泛认可。宇正群邮致力于成为最好用的邮件群发软件，是企业和个人邮件营销的首选开源邮件群发解决方案。
 ---
 
+## 0.24.3
+
+> 更新时期: 2026-12-22
+
+### 功能新增
+
+1. 新增收件人文本导入和 Excel 模板导入。
+
+### 功能优化
+
+1. 优化 Excel 导入的取消操作和表头处理。
+
+### Bug 修复
+
+1. 加强邮箱账户数据校验，拒绝缺失或无效的账户信息。
+2. 修复会话回复引用的账户范围问题，确保引用限定在对应的邮箱账户内。
+3. 修复每日最大发送量限制的执行及相关提示。
+4. 修复导入工具栏按钮的点击参数处理问题。
+5. 修复插件迁移顺序引起的应用启动问题。
+
+### 下载地址
+
+[uzonmail-desktop-win-x64-0.24.3.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.3.0.zip)
+
+[uzonmail-service-win-x64-0.24.3.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.3.0.zip)
+
+[uzonmail-service-linux-x64-0.24.3.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.3.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.24.2
 
 > 更新时期: 2026-12-14
