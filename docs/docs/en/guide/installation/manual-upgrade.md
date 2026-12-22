@@ -3,7 +3,6 @@ title: Manual Upgrade
 icon: server
 order: 8
 description: How to manually upgrade UzonMail and preserve configuration.
-permalink: /en/guide/installation/manual-upgrade
 ---
 
 This section describes how to manually upgrade UzonMail.

@@ -3,7 +3,6 @@ title: Docker
 icon: fab fa-docker
 order: 5
 description: Guide to deploy UzonMail using Docker Compose (example uses Ubuntu). Covers setup, configuration and troubleshooting.
-permalink: /en/guide/installation/docker
 ---
 
 This guide shows how to install UzonMail on Ubuntu using Docker Compose. For other hosts or deployment methods, you can adapt the steps accordingly.

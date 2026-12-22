@@ -3,7 +3,6 @@ title: Windows 10+
 icon: fab fa-windows
 order: 3
 description: Installation guide for UzonMail desktop on Windows 10/7 and later.
-permalink: /en/guide/installation/windows-desktop
 ---
 
 There are two ways to run the Windows desktop edition: run the backend service and access via web (like the server setup), or use the desktop UI version. Both provide the same core functionality — choose based on preference.

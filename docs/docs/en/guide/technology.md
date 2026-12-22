@@ -3,7 +3,6 @@ title: Technology Stack
 icon: signs-post
 order: 20
 description: UzonMail is an open-source bulk email software built with a frontend-backend separated architecture using TypeScript, Vue 3, Quasar, C#, WPF and ASP.NET Core.
-permalink: /en/guide/technology
 ---
 
 The system is developed using a frontend-backend separated architecture.

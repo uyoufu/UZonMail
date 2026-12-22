@@ -3,7 +3,6 @@ title: Building from Source
 icon: code
 order: 10
 description: UzonMail build guide — how to manually compile the open-source bulk email software on Windows.
-permalink: /en/guide/build
 ---
 
 This method is not recommended for regular users. Manual compilation requires programming knowledge. You can download prebuilt releases from [Versions](/versions).

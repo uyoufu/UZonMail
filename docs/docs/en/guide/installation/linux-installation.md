@@ -3,7 +3,6 @@ title: Linux
 icon: fab fa-linux
 order: 5
 description: Installation Guide for Linux-Based systems
-permalink: /en/guide/installation/linux-installation
 ---
 
 ## For new users

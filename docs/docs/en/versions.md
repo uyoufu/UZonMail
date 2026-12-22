@@ -3,7 +3,6 @@ title: Version Comparison
 icon: bars-progress
 comment: false
 description: UzonMail offers Open Source, Professional and Enterprise editions to meet personal, professional and enterprise needs. All editions support private deployment. This page compares features and pricing.
-permalink: /en/versions
 ---
 
 UzonMail currently provides 3 distribution editions. Choose based on your needs — all editions support private deployment; they mainly differ in feature focus.

@@ -3,7 +3,6 @@ title: Using Variables
 icon: code
 order: 4
 description: Introduction to the variables feature in UzonMail — personalize email content and support bulk customized sends.
-permalink: /en/guide/features/variable
 ---
 
 ## Purpose

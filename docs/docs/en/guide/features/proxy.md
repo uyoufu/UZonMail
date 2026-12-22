@@ -3,7 +3,6 @@ title: Using Proxies
 icon: globe
 order: 3
 description: UzonMail supports static and dynamic proxies, compatible with http, https, socks4, socks5 protocols to aid efficient bulk sending.
-permalink: /en/guide/features/proxy
 ---
 
 Both static and dynamic proxies are supported during sending.

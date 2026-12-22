@@ -3,7 +3,6 @@ title: Baota (BT Panel)
 icon: fab fa-bootstrap
 order: 7
 description: How to deploy UzonMail using Docker on the Baota (BT) panel and configure reverse proxy.
-permalink: /en/guide/installation/baota
 ---
 
 This guide shows how to install UzonMail with Docker using the Baota (BT) control panel.

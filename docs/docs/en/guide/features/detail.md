@@ -3,7 +3,6 @@ title: Feature List
 icon: list-check
 order: 2
 description: UzonMail feature list — comprehensive introduction to bulk emailing, template management, variables, and other capabilities.
-permalink: /en/guide/features/detail
 ---
 
 ## Login Screen

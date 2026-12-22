@@ -11,6 +11,7 @@
     "docs:build": "vuepress-vite build docs",
     "docs:clean-dev": "vuepress-vite dev docs --clean-cache",
     "docs:dev": "vuepress-vite dev docs",
+    "docs:test": "node --test tests/plugins/clean-urls.test.mjs",
     "docs:update-package": "npx vp-update"
   },
   "devDependencies": {

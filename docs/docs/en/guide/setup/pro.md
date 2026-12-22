@@ -3,7 +3,6 @@ title: Enterprise Edition
 icon: shield-heart
 order: 10
 description: Enterprise edition configuration notes for UzonMail, including unsubscribe header customization per domain.
-permalink: /en/guide/setup/pro
 ---
 
 This document describes enterprise edition specific configuration.

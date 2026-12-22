@@ -3,7 +3,6 @@ title: Outlook Sending
 icon: at
 order: 5
 description: Guide for configuring Outlook sending via Microsoft Graph in UzonMail.
-permalink: /en/guide/features/outlook
 ---
 
 As of September 2025 Outlook's legacy authentication is deprecated, so to send via Outlook you must use Microsoft's Graph API.

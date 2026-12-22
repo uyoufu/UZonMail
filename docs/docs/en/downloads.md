@@ -2,7 +2,6 @@
 title: Release History
 editLink: false
 description: This page contains all historical releases of UzonMail. UzonMail is an open-source bulk email application that supports bulk sending, email marketing, contact scraping, variable replacement, and is compatible with all mailbox types (including Outlook OAuth2). It supports Windows, Linux, macOS and server deployment. High-performance multi-threading, multi-account support, continuously optimized — widely used in foreign trade, education, finance and other industries. UzonMail aims to be the most user-friendly bulk email software and the preferred open-source solution for email marketing.
-permalink: /en/downloads
 ---
 
 ## 0.24.2
