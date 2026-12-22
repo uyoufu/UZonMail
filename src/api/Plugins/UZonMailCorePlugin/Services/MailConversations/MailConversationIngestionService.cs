@@ -166,9 +166,16 @@ public sealed class MailConversationIngestionService(SqlContext db)
         if (referenceKeys.Count == 0)
             return null;
 
+        var emailAccount = mailboxMessage.ReceivingAccount.EmailAccount;
         return await db
             .MailConversationMessages.Include(x => x.MailConversation)
             .ThenInclude(x => x.Category)
+            .Include(x => x.MailConversation)
+            .ThenInclude(x => x.Participants)
+            .Where(x =>
+                x.MailConversation.UserId == emailAccount.UserId
+                && x.MailConversation.EmailAccountId == emailAccount.Id
+            )
             .Where(x =>
                 (
                     x.SendingItem != null

@@ -15,6 +15,7 @@ import {
   createEmailAccountTemplateExample,
   hasConfiguredProxy,
   mapLocalizedEmailAccountRows,
+  maxDailySendLimit,
   parseTextEmailAccountRows,
   toEmailAccountGroupExportRows,
   type IEmailAccountImportIssue,
@@ -200,7 +201,7 @@ export function useEmailAccountImportExport(
       case EmailAccountImportIssueReason.CredentialRequired:
         return t('accountManagement.emailAccount.importExport.issues.credentialRequired')
       case EmailAccountImportIssueReason.InvalidDailyLimit:
-        return t('accountManagement.emailAccount.importExport.issues.invalidDailyLimit')
+        return t('accountManagement.emailAccount.importExport.issues.invalidDailyLimit', { max: maxDailySendLimit })
       case EmailAccountImportIssueReason.InvalidRetentionDays:
         return t('accountManagement.emailAccount.importExport.issues.invalidRetentionDays')
       case EmailAccountImportIssueReason.ProxyNotFound:

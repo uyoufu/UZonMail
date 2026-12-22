@@ -171,6 +171,18 @@ describe('emailAccountImportExport', () => {
       { rowNumber: 3, reason: EmailAccountImportIssueReason.InvalidTextRow }
     ])
   })
+
+  it('skips daily limits that exceed the API integer range and accepts the maximum', () => {
+    const rows = [
+      createSenderRow(2, { [EmailAccountImportField.DailyLimit]: 2_147_483_648 }),
+      createSenderRow(3, { [EmailAccountImportField.DailyLimit]: 2_147_483_647 })
+    ]
+
+    const result = createBasicEmailAccountImportRequests(rows, 3, [])
+
+    expect(result.issues).toEqual([{ rowNumber: 2, reason: EmailAccountImportIssueReason.InvalidDailyLimit }])
+    expect(result.requests.map((request) => request.sender.maxSendCountPerDay)).toEqual([2_147_483_647])
+  })
 })
 
 function createSenderRow(

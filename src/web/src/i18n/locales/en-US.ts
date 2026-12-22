@@ -57,7 +57,7 @@ export default {
         issueRows: '{reason} (rows: {rows})',
         issues: {
           credentialRequired: 'SMTP or IMAP password is required',
-          invalidDailyLimit: 'Daily sending limit must be a non-negative integer',
+          invalidDailyLimit: 'The daily limit must be an integer between 0 and {max}',
           invalidEmail: 'Invalid email address',
           invalidRetentionDays: 'Content retention days must be an integer from 1 to 3650',
           invalidTextRow: 'Text row is missing an email or password',

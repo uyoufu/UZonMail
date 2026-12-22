@@ -57,7 +57,7 @@ export default {
         issueRows: '{reason}（行：{rows}）',
         issues: {
           credentialRequired: '未填写 SMTP 或 IMAP 密码',
-          invalidDailyLimit: '每日发送上限必须为非负整数',
+          invalidDailyLimit: '每日限额必须是 0 到 {max} 之间的整数',
           invalidEmail: '邮箱地址无效',
           invalidRetentionDays: '内容保留天数必须为 1 到 3650 的整数',
           invalidTextRow: '文本行缺少邮箱或密码',
