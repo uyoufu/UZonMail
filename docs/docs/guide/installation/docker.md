@@ -18,7 +18,7 @@ permalink: /guide/installation/docker
 
 :::
 
-<BiliBili bvid="BV1JLJqziEd5" />
+<BiliBiliEmbed bvid="BV1JLJqziEd5" />
 
 ## 连接到 Ubuntu
 

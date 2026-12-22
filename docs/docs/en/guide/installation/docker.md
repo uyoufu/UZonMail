@@ -18,7 +18,7 @@ The docs have been streamlined; if video and text differ, follow the text here.
 
 :::
 
-<BiliBili bvid="BV1JLJqziEd5" />
+<BiliBiliEmbed bvid="BV1JLJqziEd5" />
 
 ## Connect to Ubuntu
 

@@ -12,7 +12,7 @@ Using variables allows each email to be different. In customer acquisition scena
 
 ## Video Tutorial
 
-<BiliBili bvid="BV1czjgzsEWe" />
+<BiliBiliEmbed bvid="BV1czjgzsEWe" />
 
 ## Variable Types
 

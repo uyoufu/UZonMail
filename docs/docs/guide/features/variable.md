@@ -12,7 +12,7 @@ permalink: /guide/features/variable
 
 ## 视频教程
 
-<BiliBili bvid="BV1czjgzsEWe" />
+<BiliBiliEmbed bvid="BV1czjgzsEWe" />
 
 ## 变量分类
 

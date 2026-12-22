@@ -10,7 +10,7 @@ Both static and dynamic proxies are supported during sending.
 
 ## Video Tutorial
 
-<BiliBili bvid="BV1JLJqziEd5" />
+<BiliBiliEmbed bvid="BV1JLJqziEd5" />
 
 ## Steps
 

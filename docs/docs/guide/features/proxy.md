@@ -10,7 +10,7 @@ permalink: /guide/features/proxy
 
 ## 视频教程
 
-<BiliBili bvid="BV1JLJqziEd5" />
+<BiliBiliEmbed bvid="BV1JLJqziEd5" />
 
 ## 使用步骤
 

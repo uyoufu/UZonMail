@@ -1,8 +1,15 @@
+import { viteBundler } from '@vuepress/bundler-vite'
 import { defineUserConfig } from 'vuepress'
 
 import theme from './theme.js'
 
 export default defineUserConfig({
+  bundler: viteBundler({
+    viteOptions: {
+      // 侧边栏助手引用 @temp 数据，SSR 时需要由 Vite 一并打包。
+      ssr: { noExternal: ['@vuepress/theme-helper'] }
+    }
+  }),
   base: '/',
   lang: 'zh-CN',
   locales: {

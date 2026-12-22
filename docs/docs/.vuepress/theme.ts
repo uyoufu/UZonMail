@@ -17,8 +17,6 @@ export default hopeTheme({
     }
   },
 
-  iconAssets: 'fontawesome-with-brands',
-
   logo: '/images/logo.svg',
 
   repo: 'uyoufu/UzonMail',
@@ -139,6 +137,12 @@ export default hopeTheme({
   plugins: {
     seo: true,
     sitemap: true,
+    icon: {
+      assets: 'fontawesome-with-brands'
+    },
+    media: {
+      embeds: ['bilibili']
+    },
 
     // 注意: 仅用于测试! 你必须自行生成并在生产环境中使用自己的评论服务
     comment: {
@@ -147,7 +151,7 @@ export default hopeTheme({
     },
 
     components: {
-      components: ['Badge', 'VPCard', 'BiliBili', 'PDF']
+      components: ['Badge', 'VPCard']
     }
 
     // 如果你需要 PWA。安装 @vuepress/plugin-pwa 并取消下方注释
