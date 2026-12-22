@@ -112,14 +112,34 @@ export default {
       primarySender: '主要发件账户'
     },
     recipient: {
-      addressList: '邮箱地址列表',
+      addressList: '收件联系人文本',
       create: '新建收件邮箱',
       edit: '编辑收件邮箱',
+      exportTemplate: '导出联系人 Excel 模板',
       group: '收件邮箱分组',
-      import: '批量导入收件邮箱',
+      import: '导入文本',
+      importCooldownHours: '最短冷却时间（小时）',
       imported: '已导入 {count} 个收件邮箱',
+      importExcel: '导入 Excel',
+      importing: '正在导入收件联系人',
+      importIssues: {
+        ambiguousFields: '包含多个邮箱或多个冷却时间，无法识别这条联系人记录',
+        invalidCooldown: '冷却时间须为非负整数小时，Excel 中也可填 -1',
+        invalidEmail: '缺少有效的邮箱地址',
+        invalidName: '名称无效或超过 200 个字符'
+      },
+      importLimit: '每次最多导入 {count} 位联系人',
+      invalidImportRow: '第 {rowNumber} 行 {reason}',
+      invalidWorkbookHeaders: '请使用当前界面语言的导入模板，保留邮箱表头并检查是否有重复表头。',
       markInvalid: '标记为无效',
-      markValid: '标记为有效'
+      markValid: '标记为有效',
+      noImportableContacts: '没有可导入的联系人',
+      templateFileName: '收件联系人模板.xlsx',
+      templateSheetName: '收件联系人',
+      textExampleFirst: '24，张三，{email}',
+      textExampleSecond: '李四 {email} 48',
+      textFormatHint: '每行一位联系人。邮箱、名称和冷却小时顺序任意，可用逗号、分号或空白分隔。',
+      unreadableWorkbook: '无法读取 Excel 文件，请检查文件格式。'
     },
     remark: '备注',
     replyTo: '回复地址',

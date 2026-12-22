@@ -112,14 +112,34 @@ export default {
       primarySender: 'Primary sender account'
     },
     recipient: {
-      addressList: 'Email address list',
+      addressList: 'Recipient contact text',
       create: 'Create recipient email',
       edit: 'Edit recipient email',
+      exportTemplate: 'Download recipient Excel template',
       group: 'Recipient email groups',
-      import: 'Import recipient emails',
+      import: 'Import text',
+      importCooldownHours: 'Minimum cooldown (hours)',
       imported: 'Imported {count} recipient email(s)',
+      importExcel: 'Import Excel',
+      importing: 'Importing recipient contacts',
+      importIssues: {
+        ambiguousFields: 'contains multiple emails or cooldown values for one contact',
+        invalidCooldown: 'requires whole non-negative cooldown hours. Excel also accepts -1',
+        invalidEmail: 'requires a valid email address',
+        invalidName: 'has an invalid name or exceeds 200 characters'
+      },
+      importLimit: 'Import up to {count} contacts at a time',
+      invalidImportRow: 'Row {rowNumber} {reason}',
+      invalidWorkbookHeaders: 'Use the template for the current interface language, keep the email header and check for duplicate headers.',
       markInvalid: 'Mark invalid',
-      markValid: 'Mark valid'
+      markValid: 'Mark valid',
+      noImportableContacts: 'No contacts to import',
+      templateFileName: 'recipient-contacts-template.xlsx',
+      templateSheetName: 'Recipient contacts',
+      textExampleFirst: '24, Zhang San, {email}',
+      textExampleSecond: 'Li Si {email} 48',
+      textFormatHint: 'One contact per line. Separate email, name and cooldown hours with commas, semicolons or whitespace. Fields can appear in any order.',
+      unreadableWorkbook: 'Unable to read the Excel file. Check the file format.'
     },
     remark: 'Remark',
     replyTo: 'Reply-to addresses',

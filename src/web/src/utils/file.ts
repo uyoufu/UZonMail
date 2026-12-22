@@ -33,6 +33,7 @@ export function selectFile(multiple: boolean = false, accept: string = ''): Prom
 
     const cleanup = () => {
       inputElement.removeEventListener('change', onChange)
+      inputElement.removeEventListener('cancel', onCancel)
       window.removeEventListener('focus', onFocus)
       inputElement.remove()
     }
@@ -75,6 +76,8 @@ export function selectFile(multiple: boolean = false, accept: string = ''): Prom
       reader.readAsArrayBuffer(file)
     }
 
+    const onCancel = () => finishResolve({ ok: false, data: null })
+
     const onFocus = () => {
       logger.debug('[file] selectFile onFocus')
       // 等短时间，允许 change 先执行；若没有文件则视为取消
@@ -86,11 +89,12 @@ export function selectFile(multiple: boolean = false, accept: string = ''): Prom
           // 有文件，等待 change 事件处理（或直接读取）
           return
         }
-        finishReject({ ok: false, data: null, message: translateUtils('file_noFileDetected') } as any)
+        onCancel()
       }, 5000)
     }
 
     inputElement.addEventListener('change', onChange)
+    inputElement.addEventListener('cancel', onCancel)
     window.addEventListener('focus', onFocus, { once: true })
     inputElement.click()
   })
@@ -167,10 +171,11 @@ export interface IExcelMapperParams {
 
 export interface IExcelReaderParams extends IExcelMapperParams {
   sheetIndex: number
+  accept?: string
   // 是否要选择 sheet
   selectSheet?: boolean
-  // 数字类型保留的小数位，默认最多 5 位
-  numberDecimalCount?: number
+  // 数字类型保留的小数位，默认最多 5 位，null 保留原值
+  numberDecimalCount?: number | null
 }
 
 export interface IExcelWriterParams extends IExcelMapperParams {
@@ -184,17 +189,41 @@ export interface IExcelWriterParams extends IExcelMapperParams {
  * @param params
  * @returns
  */
-export async function readExcelCore(
-  params: IExcelReaderParams
-): Promise<{ data: Record<string, any>[]; files?: FileList; sheetName: string }> {
-  // 打开文件
-  const { data: buffer, files } = await selectFile()
-  console.log('readExcelCore:', buffer, files)
+export async function readExcelCore(params: IExcelReaderParams): Promise<{
+  data: Record<string, any>[]
+  rowNumbers: number[]
+  headers: unknown[]
+  files?: FileList
+  sheetName: string
+}> {
+  const { ok, data: buffer, files } = await selectFile(false, params.accept)
+  const canceled = { data: [], rowNumbers: [], headers: [], files, sheetName: '' }
+  if (!ok) return canceled
+  if (!(buffer instanceof ArrayBuffer)) throw new Error(translateUtils('file_fileNotFound'))
   const workbook = XLSX.read(buffer, { type: 'buffer' })
+  const sheetName = await selectExcelSheet(workbook, params)
+  if (sheetName === null) return canceled
 
+  const worksheet = workbook.Sheets[sheetName]
+  if (!worksheet) throw new Error(translateUtils('file_fileNotFound'))
+  const headers = readExcelHeaders(worksheet)
+  const rowsData = XLSX.utils.sheet_to_json<Record<string, any> & { __rowNum__: number }>(worksheet)
+  const mapper = new Map(params.mappers?.map((item) => [item.headerName, item]))
+  const data = []
+  const rowNumbers = []
+  for (const row of rowsData) {
+    const formattedRow = formatExcelRow(row, mapper, params)
+    if (params.filter && !params.filter(formattedRow)) continue
+    data.push(formattedRow)
+    rowNumbers.push(row.__rowNum__ + 1)
+  }
+  return { data, rowNumbers, headers, files, sheetName }
+}
+
+async function selectExcelSheet(workbook: XLSX.WorkBook, params: IExcelReaderParams) {
   // 打开选择框
   if (params.selectSheet && workbook.SheetNames.length > 1) {
-    const { ok, data } = await showDialog<Record<string, any>>({
+    const { ok, data } = await showDialog<{ sheetName: string }>({
       title: translateUtils('file_specifyWorksheet'),
       fields: [
         {
@@ -207,86 +236,44 @@ export async function readExcelCore(
       ],
       oneColumn: true
     })
-    if (!ok) {
-      return {
-        data: [],
-        files,
-        sheetName: ''
-      }
-    }
-    params.sheetIndex = workbook.SheetNames.indexOf(data.sheetName)
+    return ok ? data.sheetName : null
   }
+  return workbook.SheetNames[params.sheetIndex] ?? ''
+}
 
-  const sheetName = workbook.SheetNames[params.sheetIndex] as string
-  const worksheet = workbook.Sheets[sheetName] as XLSX.WorkSheet
-  const rowsData: Record<string, any>[] = XLSX.utils.sheet_to_json(worksheet)
-  // 对数据进行处理，主要是浮点数问题
+function readExcelHeaders(worksheet: XLSX.WorkSheet): unknown[] {
+  if (!worksheet['!ref']) return []
+  const range = XLSX.utils.decode_range(worksheet['!ref'])
+  range.e.r = range.s.r
+  return XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, range })[0] ?? []
+}
+
+function formatExcelRow(
+  row: Record<string, any>,
+  mapper: ReadonlyMap<string, IExcelColumnMapper>,
+  params: IExcelReaderParams
+): Record<string, any> {
+  const formattedRow: Record<string, any> = {}
   const decimalCount = params.numberDecimalCount === undefined ? 5 : params.numberDecimalCount
-  rowsData.forEach((row) => {
-    for (const key of Object.keys(row)) {
-      const value = row[key]
-      if (typeof value === 'number') {
-        row[key] = Number(value.toFixed(decimalCount))
-      }
-    }
-  })
-  // 将 mappers 转换成对象
-  const mapper: Record<string, IExcelColumnMapper> = {}
-  if (params.mappers) {
-    params.mappers.forEach((item) => {
-      mapper[item.headerName] = item
-    })
-  }
-
-  // 对每行数据进行处理
-  const formattedRows = []
-  for (const row of rowsData) {
-    // 对数据进行转换
-    let formattedRow: Record<string, any> = {}
-    for (const key of Object.keys(row)) {
-      const value = row[key]
-      const map = mapper[key]
-      if (map) {
-        // 先格式化，再过滤
-        const formattedValue = map.format ? map.format(value) : value
-
-        // 过滤
-        if (map.filter && !map.filter(formattedValue)) {
-          continue
-        }
-
-        // 判断是否存在
-        if (map.required) {
-          if (formattedValue === null || formattedValue === undefined || formattedValue === '') {
-            const errorMsg = translateUtils('file_fieldCannotBeEmpty', { field: map.headerName })
-            notifyError(errorMsg)
-            throw new Error(errorMsg)
-          }
-        }
-        formattedRow[map.fieldName] = formattedValue
-      } else {
-        formattedRow[key] = value
-      }
-    }
-
-    // 对行进行格式化
-    if (params.format) {
-      formattedRow = params.format(formattedRow)
-    }
-
-    // 对行进行过滤
-    if (params.filter && !params.filter(formattedRow)) {
+  for (const [key, rawValue] of Object.entries(row)) {
+    const value = typeof rawValue === 'number' && decimalCount !== null
+      ? Number(rawValue.toFixed(decimalCount))
+      : rawValue
+    const map = mapper.get(key)
+    if (!map) {
+      if (!params.strict) formattedRow[key] = value
       continue
     }
-
-    formattedRows.push(formattedRow)
+    const formattedValue = map.format ? map.format(value) : value
+    if (map.filter && !map.filter(formattedValue)) continue
+    if (map.required && (formattedValue === null || formattedValue === undefined || formattedValue === '')) {
+      const errorMsg = translateUtils('file_fieldCannotBeEmpty', { field: map.headerName })
+      notifyError(errorMsg)
+      throw new Error(errorMsg)
+    }
+    formattedRow[map.fieldName] = formattedValue
   }
-
-  return {
-    data: formattedRows,
-    files,
-    sheetName
-  }
+  return params.format ? params.format(formattedRow) : formattedRow
 }
 
 /**
@@ -381,7 +368,8 @@ export async function writeExcel(rows: any[], params: IExcelWriterParams) {
   logger.debug('[file] writeExcel:', results)
 
   // 创建一个新的工作表
-  const newWorksheet = XLSX.utils.json_to_sheet(results)
+  const headers = results.length === 0 ? params.mappers?.map((column) => column.headerName) : undefined
+  const newWorksheet = XLSX.utils.json_to_sheet(results, { header: headers })
 
   // TODO: 后期增加数据验证
 

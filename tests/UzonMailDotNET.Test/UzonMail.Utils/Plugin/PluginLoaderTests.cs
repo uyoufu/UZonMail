@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using UzonMail.CorePlugin.Services.HostedServices;
 using UzonMail.DB.SQL;
+using UzonMail.ProPlugin.Services.HostedServices;
 using UzonMail.ProPlugin.SQL;
 using UzonMail.Utils.Plugin;
 using UzonMail.Utils.Web;
@@ -55,7 +57,10 @@ public sealed class PluginLoaderTests
         builder.Configuration["Database:SqLite:DataSource"] = ":memory:";
 
         loader.ConfigureServices(builder);
-        builder.Services.AddServices();
+        loader.ConfigureServices(builder);
+        var pluginAssemblies = loader.GetPluginAssembliesInExecutionOrder();
+        builder.Services.AddServices(pluginAssemblies);
+        builder.Services.AddServices(pluginAssemblies);
 
         var descriptors = builder.Services.ToList();
         var coreContextIndex = descriptors.FindIndex(descriptor =>
@@ -66,11 +71,39 @@ public sealed class PluginLoaderTests
         );
         Assert.IsGreaterThanOrEqualTo(0, coreContextIndex);
         Assert.IsGreaterThan(coreContextIndex, proContextIndex);
+        var migrationRegistrations = descriptors
+            .Where(descriptor => descriptor.ServiceType == typeof(IStartupDatabaseMigration))
+            .ToArray();
+        CollectionAssert.AreEqual(
+            new[] { typeof(SqlContextMigration), typeof(SqlContextProMigration) },
+            migrationRegistrations.Select(descriptor => descriptor.ImplementationType).ToArray()
+        );
+        Assert.IsTrue(
+            migrationRegistrations.All(descriptor => descriptor.Lifetime == ServiceLifetime.Scoped)
+        );
 
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SqlContext>();
         Assert.AreEqual("Microsoft.EntityFrameworkCore.Sqlite", db.Database.ProviderName);
+    }
+
+    [TestMethod]
+    public void AddServices_UsesTheSuppliedPluginAssemblyOrder()
+    {
+        var services = new ServiceCollection();
+        services.AddServices(
+            [typeof(SqlContextProMigration).Assembly, typeof(SqlContextMigration).Assembly]
+        );
+
+        var migrationTypes = services
+            .Where(descriptor => descriptor.ServiceType == typeof(IStartupDatabaseMigration))
+            .Select(descriptor => descriptor.ImplementationType)
+            .ToArray();
+        CollectionAssert.AreEqual(
+            new[] { typeof(SqlContextProMigration), typeof(SqlContextMigration) },
+            migrationTypes
+        );
     }
 
     private sealed class TemporaryPluginDirectory : IDisposable

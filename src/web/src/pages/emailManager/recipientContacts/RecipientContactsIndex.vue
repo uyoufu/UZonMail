@@ -31,10 +31,26 @@
           />
           <ImportBtn
             label=""
+            :aria-label="t('accountManagement.recipient.importExcel')"
+            :tooltip="t('accountManagement.recipient.importExcel')"
+            :disable="!selectedGroup.id || isImporting"
+            :tooltip-when-disabled="selectedGroup.id ? '' : t('accountManagement.groupRequired')"
+            @click="onImportExcel"
+          />
+          <ImportBtn
+            label=""
+            icon="description"
+            :aria-label="t('accountManagement.recipient.import')"
             :tooltip="t('accountManagement.recipient.import')"
-            :disable="!selectedGroup.id"
-            :tooltip-when-disabled="t('accountManagement.groupRequired')"
-            @click="onImportClick"
+            :disable="!selectedGroup.id || isImporting"
+            :tooltip-when-disabled="selectedGroup.id ? '' : t('accountManagement.groupRequired')"
+            @click="onImportText"
+          />
+          <ExportBtn
+            label=""
+            :aria-label="t('accountManagement.recipient.exportTemplate')"
+            :tooltip="t('accountManagement.recipient.exportTemplate')"
+            @click="onExportTemplate"
           />
         </div>
       </template>
@@ -75,7 +91,6 @@ import {
 } from 'src/api/accountEnums'
 import {
   createRecipientContact,
-  createRecipientContacts,
   deleteRecipientContact,
   getRecipientContacts,
   updateRecipientContact,
@@ -94,6 +109,8 @@ import { useQTableIndex } from 'src/compositions/qTableUtils'
 import { useTableCollapseLeft } from 'src/components/collapseIcon/useCollapseLeft'
 import { LowCodeFieldType } from 'src/components/lowCode/types'
 import { confirmOperation, notifySuccess, showDialog } from 'src/utils/dialog'
+import ExportBtn from 'src/components/buttons/ExportBtn.vue'
+import { useRecipientContactImport } from './useRecipientContactImport'
 
 const tableRef = ref<InstanceType<typeof QTable>>()
 const { CollapseLeft, collapseStyleRef, isCollapseGroupList } = useTableCollapseLeft(tableRef)
@@ -132,19 +149,23 @@ const columns = computed<QTableColumn[]>(() => [
   }
 ])
 
+let latestReload = 0
 watch(() => selectedGroup.value.id, onReload, { immediate: true })
 
 async function onReload() {
-  if (!selectedGroup.value.id) {
+  const reload = ++latestReload
+  const groupId = selectedGroup.value.id
+  if (!groupId) {
     rows.value = []
+    isLoading.value = false
     return
   }
   isLoading.value = true
   try {
-    const response = await getRecipientContacts(selectedGroup.value.id)
-    rows.value = response.data
+    const response = await getRecipientContacts(groupId)
+    if (reload === latestReload) rows.value = response.data
   } finally {
-    isLoading.value = false
+    if (reload === latestReload) isLoading.value = false
   }
 }
 
@@ -187,35 +208,10 @@ async function onCreateClick() {
   notifySuccess(t('accountManagement.created'))
 }
 
-async function onImportClick() {
-  if (!selectedGroup.value.id) return
-  const result = await showDialog<{ addresses: string }>({
-    title: t('accountManagement.recipient.import'),
-    oneColumn: true,
-    fields: [{
-      name: 'addresses',
-      label: t('accountManagement.recipient.addressList'),
-      type: LowCodeFieldType.textarea,
-      required: true
-    }]
-  })
-  if (!result.ok) return
-
-  const uniqueEmails = [...new Set(
-    result.data.addresses
-      .split(/[\r\n,;]+/)
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
-  )]
-  if (uniqueEmails.length === 0) return
-  await createRecipientContacts(uniqueEmails.map((email) => ({
-    email,
-    emailGroupId: selectedGroup.value.id!,
-    minimumCooldownHours: -1
-  })))
-  await onReload()
-  notifySuccess(t('accountManagement.recipient.imported', { count: uniqueEmails.length }))
-}
+const { isImporting, onExportTemplate, onImportExcel, onImportText } = useRecipientContactImport(
+  computed(() => selectedGroup.value.id),
+  onReload
+)
 
 const contextMenuItems = computed<IContextMenuItem<IRecipientContact>[]>(() => [
   { name: 'edit', label: t('accountManagement.edit'), icon: ContextMenuIcon.edit, when: 'onlySingle', onClick: onEdit },

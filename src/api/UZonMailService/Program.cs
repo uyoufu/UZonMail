@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.FileProviders;
 using Quartz;
+using UzonMail.Server.HostedServices;
 using UzonMail.Server.Middlewares;
 using UzonMail.Utils.Database.Redis;
 using UzonMail.Utils.Log;
@@ -98,6 +99,7 @@ var mvcBuilder = services
 // 加载插件
 using var pluginLoader = new PluginLoader("Plugins");
 pluginLoader.ConfigureServices(builder);
+services.AddHostedService<StartupDatabaseMigrationService>();
 
 // OpenApi
 // 参考: https://learn.microsoft.com/zh-tw/aspnet/core/fundamentals/openapi/overview?view=aspnetcore-10.0
@@ -203,7 +205,7 @@ builder.WebHost.ConfigureKestrel(options =>
 services.AddAllOptions(builder.Configuration);
 
 // 加载本机服务
-services.AddServices();
+services.AddServices(pluginLoader.GetPluginAssembliesInExecutionOrder());
 
 var app = builder.Build();
 

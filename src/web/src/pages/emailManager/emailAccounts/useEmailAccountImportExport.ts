@@ -72,7 +72,8 @@ export function useEmailAccountImportExport(
 
   async function onImportExcel(groupId = currentGroupId.value) {
     if (!groupId) return
-    const { data: sourceRows } = await readExcelCore({ sheetIndex: 0, selectSheet: true })
+    const { data: sourceRows, sheetName } = await readExcelCore({ sheetIndex: 0, selectSheet: true })
+    if (!sheetName) return
     const localizedRows = mapLocalizedEmailAccountRows(sourceRows, importMappers.value)
     const usableProxies = hasConfiguredProxy(localizedRows) ? (await getUsableProxies()).data : []
     const importResult = createBasicEmailAccountImportRequests(localizedRows, groupId, usableProxies)
