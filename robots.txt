@@ -1,7 +1,5 @@
 User-agent: *
 
 Allow: /
-User-agent:*
-Disallow:
 
 Sitemap: https://uzonmail.uzoncloud.com/sitemap.xml
