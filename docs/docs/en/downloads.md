@@ -4,6 +4,24 @@ editLink: false
 description: This page contains all historical releases of UzonMail. UzonMail is an open-source bulk email application that supports bulk sending, email marketing, contact scraping, variable replacement, and is compatible with all mailbox types (including Outlook OAuth2). It supports Windows, Linux, macOS and server deployment. High-performance multi-threading, multi-account support, continuously optimized — widely used in foreign trade, education, finance and other industries. UzonMail aims to be the most user-friendly bulk email software and the preferred open-source solution for email marketing.
 ---
 
+## 0.24.4
+
+> Release Date: 2026-12-23
+
+### Bug Fixes
+
+1. UzonMail now removes invalid XML characters before saving email templates and cleans editor content before generating template thumbnails.
+
+### Downloads
+
+[uzonmail-desktop-win-x64-0.24.4.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-desktop-win-x64-0.24.4.0.zip)
+
+[uzonmail-service-win-x64-0.24.4.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-win-x64-0.24.4.0.zip)
+
+[uzonmail-service-linux-x64-0.24.4.0.zip](https://oss.uzoncloud.com:2234/public/files/soft/uzonmail-service-linux-x64-0.24.4.0.zip)
+
+[docker](https://hub.docker.com/r/gmxgalens/uzon-mail/tags)
+
 ## 0.24.3
 
 > Release Date: 2026-12-22
