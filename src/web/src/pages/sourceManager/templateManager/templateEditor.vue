@@ -80,62 +80,38 @@ const router = useRouter()
 
 // #region 编辑器顶部 title 操作方法
 // 保存模板
-import { toBlob } from 'html-to-image'
 import { uploadToStaticFile } from 'src/api/file'
-import { useConfig } from 'src/config'
-import { useUserInfoStore } from 'src/stores/user'
+import { sanitizeTemplateContent } from './templateContent'
+import { createTemplateThumbnail } from './templateThumbnail'
 
-const userInfoStore = useUserInfoStore()
 async function onSaveTemplate() {
   if (!templateName.value) {
     notifyError(translateTemplate('pleaseInputTemplateName'))
     return
   }
 
-  // 生成缩略图并上传到服务器
-  const node = tinymceEditor.value?.getBody()
-  if (!node) {
+  const editor = tinymceEditor.value
+  if (!editor?.getBody()) {
     notifyError(translateTemplate('saveFailedCannotGenerateThumbnail'))
     return
   }
 
+  // TinyMCE 序列化后，字符引用也已还原，可统一清理后再截图和保存。
+  const currentContent = editor.getContent()
+  const sanitizedContent = sanitizeTemplateContent(currentContent)
+  if (sanitizedContent !== currentContent) {
+    editor.undoManager.transact(() => editor.setContent(sanitizedContent))
+  }
+  const content = editor.getContent()
+  editorValue.value = content
+
   await notifyUntil(
     async () => {
-      const config = useConfig()
-
-      let blob: Blob | null = null
-      try {
-        blob = await toBlob(node, {
-          backgroundColor: 'white',
-          skipFonts: true,
-          width: 600,
-          height: 600,
-          filter: (node) => {
-            logger.debug("[templateEditor] node: %O", node)
-
-            if (node.nodeName !== 'IMG') return true
-
-            const imgNode = node as HTMLImageElement
-            if (!imgNode.src.startsWith('http') || imgNode.src.startsWith(config.baseUrl)) {
-              return true
-            }
-
-            // 修改图片地址为本机代理
-            imgNode.src = `${config.baseUrl}${config.api}/resource-proxy/stream?uri=${encodeURIComponent(imgNode.src)}&access_token=${userInfoStore.token}`
-            return true
-          }
-        })
-      }
-      catch (err) {
-        logger.error('[templateEditor] 生成缩略图失败: %O', err)
-        notifyError(translateTemplate('saveFailedCurrentContentStructureInvalid'))
-      }
-
-      // 保存模板
+      const blob = await createTemplateThumbnail(editor.getBody())
       const templateData = {
         id: templateId.value,
         name: templateName.value,
-        content: editorValue.value
+        content
       }
       const {
         data: { id }
