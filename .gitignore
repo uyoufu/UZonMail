@@ -153,3 +153,4 @@ build/*
 my-docs/*
 bin/
 obj/
+tmp
