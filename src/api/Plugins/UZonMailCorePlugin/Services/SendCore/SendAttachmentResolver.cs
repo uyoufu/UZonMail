@@ -16,26 +16,48 @@ public sealed class SendAttachmentResolver(SqlContext db) : IScopedService
     /// </summary>
     public async Task<IReadOnlyList<PreparedSendAttachment>> ResolveAsync(SendingItem sendingItem)
     {
-        var fileUsageIds = sendingItem.Attachments?.Select(x => x.Id).ToList() ?? [];
+        var fileUsageIds = (
+            sendingItem.AttachmentUsageIds
+            ?? sendingItem.Attachments?.Select(x => x.Id).ToList()
+            ?? []
+        )
+            .Distinct()
+            .ToList();
         if (fileUsageIds.Count == 0)
             return [];
 
         var attachments = await db
-            .FileUsages.Where(x => fileUsageIds.Contains(x.Id))
+            .FileUsages.AsNoTracking()
+            .Where(x =>
+                fileUsageIds.Contains(x.Id) && (x.OwnerUserId == sendingItem.UserId || x.IsPublic)
+            )
             .Include(x => x.FileObject)
             .ThenInclude(x => x.FileBucket)
             .Select(x => new
             {
-                FullPath = $"{x.FileObject.FileBucket.RootDir}/{x.FileObject.Path}",
+                Root = x.FileObject.FileBucket.RootDir,
+                Path = x.FileObject.Path,
                 FileName = x.DisplayName ?? x.FileName,
             })
             .ToListAsync();
 
-        return
-        [
-            .. attachments
-                .Where(x => File.Exists(x.FullPath))
-                .Select(x => new PreparedSendAttachment(x.FileName, new FileInfo(x.FullPath))),
-        ];
+        if (attachments.Count != fileUsageIds.Count)
+            throw new InvalidDataException("附件记录缺失或无访问权限");
+        var result = new List<PreparedSendAttachment>();
+        foreach (var attachment in attachments)
+        {
+            var root = Path.GetFullPath(attachment.Root);
+            var file = new FileInfo(Path.GetFullPath(attachment.Path, root));
+            var relative = Path.GetRelativePath(root, file.FullName);
+            if (
+                Path.IsPathRooted(relative)
+                || relative == ".."
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar)
+            )
+                throw new InvalidDataException("附件路径超出存储目录");
+            using var stream = file.OpenRead();
+            result.Add(new PreparedSendAttachment(attachment.FileName, file));
+        }
+        return result;
     }
 }

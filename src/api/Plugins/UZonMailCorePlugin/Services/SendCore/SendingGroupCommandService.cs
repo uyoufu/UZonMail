@@ -80,7 +80,27 @@ namespace UzonMail.CorePlugin.Services.SendCore
             }
 
             var sendingContext = serviceProvider.GetRequiredService<SendingContext>();
-            await waitList.AddSendingGroup(sendingContext, sendingGroup, sendItemIds);
+            if (!await waitList.AddSendingGroup(sendingContext, sendingGroup, sendItemIds))
+                throw new KnownException("发件组状态已变更或初始化失败");
+            if (
+                waitList.TryGetUserTasksPool(sendingGroup.UserId, out var pool)
+                && pool!.TryGetValue(sendingGroup.Id, out var task)
+                && (
+                    task.ShouldDispose
+                    || !senderAccountsManager.ExistValidSenderAccount(sendingGroup.Id)
+                )
+            )
+            {
+                var status = task.ShouldDispose
+                    ? SendingGroupStatus.Finish
+                    : SendingGroupStatus.Pause;
+                await waitList.RemoveSendingGroupTaskAsync(sendingGroup.UserId, sendingGroup.Id);
+                senderAccountsManager.RemoveSenderAccount(sendingGroup.Id, "无可发送任务或发件箱");
+                await serviceProvider
+                    .GetRequiredService<Utils.SendingGroupFinisher>()
+                    .SetSendingGroupStatusAndNotify(sendingGroup.Id, status, DateTime.UtcNow);
+                return;
+            }
 
             // TODO: 今后可以从缓存中获取
             var organizationId = await db
@@ -101,6 +121,8 @@ namespace UzonMail.CorePlugin.Services.SendCore
                     or SendingGroupStatus.WaitingForQuotaReset
             )
             {
+                // 注册中的任务尚未进入字典，移除也要通过任务池的注册锁。
+                await waitList.RemoveSendingGroupTaskAsync(sendingGroup.UserId, sendingGroup.Id);
                 var removedSenderAccounts = senderAccountsManager.RemoveSenderAccount(
                     sendingGroup.Id,
                     removeReason
@@ -112,8 +134,6 @@ namespace UzonMail.CorePlugin.Services.SendCore
                         new SenderAccountKey(senderAccount.UserId, senderAccount.Id)
                     );
                 }
-
-                await waitList.RemoveSendingGroupTaskAsync(sendingGroup.UserId, sendingGroup.Id);
             }
 
             if (sendingGroup.SendingType == SendingGroupType.Scheduled)

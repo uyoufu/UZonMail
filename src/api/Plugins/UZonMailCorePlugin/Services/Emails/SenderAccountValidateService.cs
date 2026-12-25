@@ -74,6 +74,11 @@ namespace UzonMail.CorePlugin.Services.Emails
             var emailSender = sendersManager.GetEmailSender(senderAccount.Protocol);
             var result = await emailSender.ValidateAsync(serviceProvider, runtimeAccount);
 
+            if (
+                !result.IsSuccess
+                && result.FailureKind != SendCore.Domain.SendFailureKind.SenderAccountPermanent
+            )
+                return ResponseResult<bool>.Fail(result.Message);
             // 更新数据库
             await db.SenderAccounts.UpdateAsync(
                 x => x.Id == senderAccount.Id,

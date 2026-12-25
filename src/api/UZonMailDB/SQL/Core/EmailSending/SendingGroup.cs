@@ -123,6 +123,12 @@ namespace UzonMail.DB.SQL.Core.EmailSending
         /// </summary>
         public int SentCount { get; set; }
 
+        [NotMapped]
+        public int PartialSuccessCount { get; set; }
+
+        [NotMapped]
+        public int AwaitingConfirmationCount { get; set; }
+
         /// <summary>
         /// 状态
         /// </summary>

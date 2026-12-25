@@ -4,6 +4,12 @@ using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
 {
+    /// <summary>代理选择结果。全部出口限速时返回最早可重试期限。</summary>
+    public sealed record ProxyClientSelection(
+        ProxyClientAdapter? Client,
+        DateTimeOffset? RetryAtUtc = null
+    );
+
     /// <summary>
     /// 代理解析器
     /// </summary>
@@ -37,6 +43,9 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
         /// <returns></returns>
         bool IsMatch(string email);
 
+        /// <summary>在速率放行、即将开始实际传输尝试时登记一次使用。</summary>
+        void RecordUsage(string email) { }
+
         /// <summary>
         /// 异步获取代理客户端
         /// </summary>
@@ -46,6 +55,14 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             IServiceProvider serviceProvider,
             string email
         );
+
+        /// <summary>使用实际发件用户的策略选择出口，全部受限时返回等待期限。</summary>
+        async Task<ProxyClientSelection> SelectProxyClientAsync(
+            IServiceProvider serviceProvider,
+            string email,
+            long userId,
+            CancellationToken cancellationToken = default
+        ) => new(await GetProxyClientAsync(serviceProvider, email));
 
         /// <summary>
         /// 更新代理操作器

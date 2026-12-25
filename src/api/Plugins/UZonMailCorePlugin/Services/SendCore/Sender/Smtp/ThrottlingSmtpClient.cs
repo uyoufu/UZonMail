@@ -6,33 +6,30 @@ using MimeKit;
 using UzonMail.CorePlugin.Services.Config;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Proxies.Clients;
+using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.SendCore.Sender.Smtp
 {
     /// <summary>
-    /// 具有发件速率限制的 smtp 客户端
-    /// 代理与客户端是绑定的
+    /// SMTP 传输会话，代理与客户端绑定。业务限速由发送入口统一执行。
     /// </summary>
     public class ThrottlingSmtpClient(DebugConfig debugConfig)
         : SmtpClient,
-            IEmailSendingClient,
+            ITransientService,
             ISmtpSession
     {
         private static readonly ILog _logger = LogManager.GetLogger(typeof(ThrottlingSmtpClient));
 
         private string _email = string.Empty;
-        private int _cooldownMilliseconds;
         private SmtpClientKey _clientKey;
 
         /// <summary>
         /// 设置参数
         /// </summary>
         /// <param name="email"></param>
-        /// <param name="cooldownMilliseconds"></param>
-        public void SetParams(string email, int cooldownMilliseconds)
+        public void SetParams(string email)
         {
             _email = email.Trim();
-            _cooldownMilliseconds = cooldownMilliseconds;
             _clientKey = new SmtpClientKey(
                 new SenderAccountKey(0, 0),
                 string.Empty,
@@ -41,25 +38,16 @@ namespace UzonMail.CorePlugin.Services.SendCore.Sender.Smtp
             );
         }
 
-        public void SetParams(SmtpClientKey clientKey, int cooldownMilliseconds)
+        public void SetParams(SmtpClientKey clientKey)
         {
             _clientKey = clientKey;
             _email = clientKey.Email.Trim();
-            _cooldownMilliseconds = cooldownMilliseconds;
         }
 
         /// <summary>
         /// 发送的数量
         /// </summary>
         public int SentCount { get; private set; } = 0;
-
-        /// <summary>
-        /// 系统默认的设置，目前不做限制
-        /// 至少间隔时间
-        /// </summary>
-        private static readonly int _minTimeIntervalMilliseconds = 0;
-
-        private DateTime _lastDate = DateTime.UtcNow.AddDays(-10);
 
         private static SecureSocketOptions GuessSecureSocketOptions(int port, bool enableSSL)
         {
@@ -91,18 +79,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.Sender.Smtp
             ITransferProgress? progress = null
         )
         {
-            var now = DateTime.UtcNow;
-            var timeInverval = (int)(now - _lastDate).TotalMilliseconds;
-            _lastDate = now;
-            int controlValue = Math.Max(_cooldownMilliseconds, _minTimeIntervalMilliseconds);
-
-            if (timeInverval <= controlValue)
-            {
-                var delayMs = controlValue - timeInverval;
-                _logger.Warn($"{_email} 发件间隔太短，将在 {delayMs} 毫秒后开始发送");
-                await Task.Delay(delayMs, cancellationToken);
-            }
-
             string? sentMessage;
             if (debugConfig.PreventSending)
             {

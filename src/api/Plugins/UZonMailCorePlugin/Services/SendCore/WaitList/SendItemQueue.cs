@@ -1,54 +1,60 @@
-using System.Collections.Concurrent;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 
 namespace UzonMail.CorePlugin.Services.SendCore.WaitList;
 
-/// <summary>
-/// 发件描述符队列。完整载荷只在取得描述符和租约后按需加载。
-/// </summary>
+/// <summary>组内队列。领取和移除共享同一临界区，按发件箱直接定位就绪项。</summary>
 public sealed class SendItemQueue
 {
-    private const int Ready = 0;
-    private const int Active = 1;
+    private readonly Lock _sync = new();
+    private readonly Dictionary<long, LinkedList<SendItemDescriptor>> _ready = [];
+    private readonly Dictionary<long, LinkedListNode<SendItemDescriptor>> _nodes = [];
+    private readonly Dictionary<long, SendItemDescriptor> _active = [];
+    private readonly Dictionary<long, int> _activeCounts = [];
 
-    private sealed class Entry(SendItemDescriptor descriptor)
+    public int ReadyCount
     {
-        public SendItemDescriptor Descriptor { get; } = descriptor;
-        public int State = Ready;
+        get
+        {
+            lock (_sync)
+                return _nodes.Count;
+        }
+    }
+    public int ActiveCount
+    {
+        get
+        {
+            lock (_sync)
+                return _active.Count;
+        }
+    }
+    public int Count
+    {
+        get
+        {
+            lock (_sync)
+                return _nodes.Count + _active.Count;
+        }
+    }
+    public IEnumerable<long> SendingItemIds
+    {
+        get
+        {
+            lock (_sync)
+                return [.. _nodes.Keys, .. _active.Keys];
+        }
     }
 
-    private readonly ConcurrentDictionary<long, Entry> _items = [];
-    private readonly ConcurrentQueue<long> _sharedReady = [];
-    private readonly ConcurrentDictionary<long, ConcurrentQueue<long>> _specificReady = [];
-
-    /// <summary>当前可获取的描述符数量。</summary>
-    private int _readyCount;
-    private int _activeCount;
-
-    public int ReadyCount => Volatile.Read(ref _readyCount);
-
-    /// <summary>当前已取得、尚未提交的描述符数量。</summary>
-    public int ActiveCount => Volatile.Read(ref _activeCount);
-
-    /// <summary>队列中的描述符总数。</summary>
-    public int Count => _items.Count;
-
-    /// <summary>队列中的全部发件项 ID 快照源。</summary>
-    public IEnumerable<long> SendingItemIds => _items.Keys;
-
-    /// <summary>添加一个待发描述符。</summary>
     public bool Add(SendItemDescriptor descriptor)
     {
-        var entry = new Entry(descriptor);
-        if (!_items.TryAdd(descriptor.Id, entry))
-            return false;
-
-        Interlocked.Increment(ref _readyCount);
-        Enqueue(descriptor);
-        return true;
+        lock (_sync)
+        {
+            if (_nodes.ContainsKey(descriptor.Id) || _active.ContainsKey(descriptor.Id))
+                return false;
+            Enqueue(descriptor);
+            return true;
+        }
     }
 
-    /// <summary>批量添加待发描述符。</summary>
     public bool AddRange(IEnumerable<SendItemDescriptor> descriptors)
     {
         var added = false;
@@ -57,110 +63,100 @@ public sealed class SendItemQueue
         return added;
     }
 
-    /// <summary>获取一个共享发件箱可发送的描述符。</summary>
-    public SendItemDescriptor? AcquireShared() => TryAcquire(_sharedReady);
+    public SendItemDescriptor? AcquireShared() => Acquire(0);
 
-    /// <summary>获取一个指定发件箱可发送的描述符。</summary>
-    public SendItemDescriptor? AcquireSpecific(long senderAccountId) =>
-        _specificReady.TryGetValue(senderAccountId, out var queue) ? TryAcquire(queue) : null;
+    public SendItemDescriptor? AcquireSpecific(long senderAccountId) => Acquire(senderAccountId);
 
-    /// <summary>完成并移除活动描述符。</summary>
     public bool Complete(SendItemDescriptor descriptor)
     {
-        var removed =
-            _items.TryGetValue(descriptor.Id, out var entry)
-            && ReferenceEquals(entry.Descriptor, descriptor)
-            && Volatile.Read(ref entry.State) == Active
-            && _items.TryRemove(new KeyValuePair<long, Entry>(descriptor.Id, entry));
-        if (removed)
-            Interlocked.Decrement(ref _activeCount);
-        return removed;
+        lock (_sync)
+            return RemoveActive(descriptor);
     }
 
-    /// <summary>将活动描述符原样释放回待发队列。</summary>
     public bool Release(SendItemDescriptor descriptor)
     {
-        if (
-            !_items.TryGetValue(descriptor.Id, out var entry)
-            || !ReferenceEquals(entry.Descriptor, descriptor)
-            || Interlocked.CompareExchange(ref entry.State, Ready, Active) != Active
-        )
-            return false;
-        Interlocked.Decrement(ref _activeCount);
-        Interlocked.Increment(ref _readyCount);
-        Enqueue(descriptor);
-        return true;
+        lock (_sync)
+        {
+            if (!RemoveActive(descriptor))
+                return false;
+            Enqueue(descriptor);
+            return true;
+        }
     }
 
-    /// <summary>获取当前所有活动描述符快照。</summary>
-    public IReadOnlyList<SendItemDescriptor> GetActiveItems() =>
-        [
-            .. _items
-                .Values.Where(x => Volatile.Read(ref x.State) == Active)
-                .Select(x => x.Descriptor),
-        ];
+    public IReadOnlyList<SendItemDescriptor> GetActiveItems()
+    {
+        lock (_sync)
+            return [.. _active.Values];
+    }
 
-    /// <summary>移除尚未被获取的指定描述符。</summary>
     public bool RemovePendingItem(long sendingItemId)
     {
-        if (!_items.TryGetValue(sendingItemId, out var entry))
+        lock (_sync)
+        {
+            if (_active.ContainsKey(sendingItemId))
+                return false;
+            if (_nodes.TryGetValue(sendingItemId, out var node))
+                RemoveReady(node);
             return true;
-        if (Volatile.Read(ref entry.State) != Ready)
-            return false;
-        var removed = _items.TryRemove(new KeyValuePair<long, Entry>(sendingItemId, entry));
-        if (removed)
-            Interlocked.Decrement(ref _readyCount);
-        return removed;
+        }
     }
 
-    /// <summary>判断队列是否包含匹配发件箱类型的描述符。</summary>
     public bool Contains(long senderAccountId, bool onlySpecific)
     {
-        return _items.Values.Any(x =>
-            onlySpecific
-                ? x.Descriptor.SenderAccountId == senderAccountId
-                : x.Descriptor.SenderAccountId <= 0
-        );
+        var key = onlySpecific ? senderAccountId : 0;
+        lock (_sync)
+            return _ready.ContainsKey(key) || _activeCounts.ContainsKey(key);
     }
 
-    /// <summary>判断待发队列是否包含匹配发件箱类型的描述符。</summary>
     public bool ContainsReady(long senderAccountId, bool onlySpecific)
     {
-        return _items.Values.Any(x =>
-            Volatile.Read(ref x.State) == Ready
-            && (
-                onlySpecific
-                    ? x.Descriptor.SenderAccountId == senderAccountId
-                    : x.Descriptor.SenderAccountId <= 0
-            )
-        );
+        lock (_sync)
+            return _ready.ContainsKey(onlySpecific ? senderAccountId : 0);
     }
 
     private void Enqueue(SendItemDescriptor descriptor)
     {
-        if (descriptor.SenderAccountId <= 0)
-        {
-            _sharedReady.Enqueue(descriptor.Id);
-            return;
-        }
-
-        _specificReady
-            .GetOrAdd(descriptor.SenderAccountId, static _ => new ConcurrentQueue<long>())
-            .Enqueue(descriptor.Id);
+        var key = Math.Max(0, descriptor.SenderAccountId);
+        if (!_ready.TryGetValue(key, out var list))
+            _ready[key] = list = new();
+        _nodes.Add(descriptor.Id, list.AddLast(descriptor));
     }
 
-    private SendItemDescriptor? TryAcquire(ConcurrentQueue<long> queue)
+    private SendItemDescriptor? Acquire(long key)
     {
-        while (queue.TryDequeue(out var itemId))
+        lock (_sync)
         {
-            if (!_items.TryGetValue(itemId, out var entry))
-                continue;
-            if (Interlocked.CompareExchange(ref entry.State, Active, Ready) != Ready)
-                continue;
-            Interlocked.Decrement(ref _readyCount);
-            Interlocked.Increment(ref _activeCount);
-            return entry.Descriptor;
+            if (!_ready.TryGetValue(key, out var list))
+                return null;
+            var node = list.First!;
+            RemoveReady(node);
+            _active.Add(node.Value.Id, node.Value);
+            _activeCounts[key] = _activeCounts.GetValueOrDefault(key) + 1;
+            return node.Value;
         }
-        return null;
+    }
+
+    private void RemoveReady(LinkedListNode<SendItemDescriptor> node)
+    {
+        var list = node.List!;
+        list.Remove(node);
+        _nodes.Remove(node.Value.Id);
+        if (list.Count == 0)
+            _ready.Remove(Math.Max(0, node.Value.SenderAccountId));
+    }
+
+    private bool RemoveActive(SendItemDescriptor descriptor)
+    {
+        if (
+            !_active.TryGetValue(descriptor.Id, out var active)
+            || !ReferenceEquals(active, descriptor)
+        )
+            return false;
+        _active.Remove(descriptor.Id);
+        var key = Math.Max(0, descriptor.SenderAccountId);
+        if (--_activeCounts[key] == 0)
+            _activeCounts.Remove(key);
+        return true;
     }
 }

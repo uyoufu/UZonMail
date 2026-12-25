@@ -44,11 +44,17 @@ namespace UzonMail.CorePlugin.Controllers.Emails
                 var itemStatusEnum = (SendingItemStatus)itemStatus;
                 if (itemStatusEnum == SendingItemStatus.Success)
                 {
-                    dbSet = dbSet.Where(x => x.Status >= SendingItemStatus.Success);
+                    dbSet = dbSet.Where(x =>
+                        x.Status == SendingItemStatus.Success || x.Status == SendingItemStatus.Read
+                    );
                 }
                 else if (itemStatusEnum == SendingItemStatus.Failed)
                 {
-                    dbSet = dbSet.Where(x => x.Status <= SendingItemStatus.Cancel);
+                    dbSet = dbSet.Where(x =>
+                        x.Status == SendingItemStatus.Failed
+                        || x.Status == SendingItemStatus.Cancel
+                        || x.Status == SendingItemStatus.Invalid
+                    );
                 }
                 else
                 {
@@ -100,11 +106,17 @@ namespace UzonMail.CorePlugin.Controllers.Emails
                 var itemStatusEnum = (SendingItemStatus)itemStatus;
                 if (itemStatusEnum == SendingItemStatus.Success)
                 {
-                    dbSet = dbSet.Where(x => x.Status >= SendingItemStatus.Success);
+                    dbSet = dbSet.Where(x =>
+                        x.Status == SendingItemStatus.Success || x.Status == SendingItemStatus.Read
+                    );
                 }
                 else if (itemStatusEnum == SendingItemStatus.Failed)
                 {
-                    dbSet = dbSet.Where(x => x.Status <= SendingItemStatus.Cancel);
+                    dbSet = dbSet.Where(x =>
+                        x.Status == SendingItemStatus.Failed
+                        || x.Status == SendingItemStatus.Cancel
+                        || x.Status == SendingItemStatus.Invalid
+                    );
                 }
                 else
                 {
@@ -196,6 +208,17 @@ namespace UzonMail.CorePlugin.Controllers.Emails
             var sendingItemDetail = new SendingItemDetailDto
             {
                 Id = sendingItem.Id,
+                DeliveryResults = await db
+                    .SendingItemRecipients.AsNoTracking()
+                    .Where(x => x.SendingItemId == sendingItemId)
+                    .Select(x => new RecipientDeliveryDto(
+                        x.RecipientEmail,
+                        x.Role.ToString(),
+                        x.DeliveryStatus.ToString(),
+                        x.Reason,
+                        x.AttemptId
+                    ))
+                    .ToListAsync(cancellationToken),
                 Subject = sendingItem.Subject ?? string.Empty,
                 SenderEmail = sendingItem.SenderEmail ?? string.Empty,
                 SentAt = sendingItem.SendDate,

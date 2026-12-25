@@ -27,25 +27,21 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains
             if (context.SendAttemptDecision is not { IsTerminal: true })
                 return HandlerResult.Skiped();
 
-            // 向数据库中保存状态
-            var sqlContext = context.SqlContext;
-            var sendingGroup = await SendingGroupUpdater.UpdateSendingGroupSentInfo(
-                sqlContext,
-                currentAttempt.Descriptor.SendingGroupId
-            );
-
+            if (
+                context.GroupTask is { } task
+                && !task.ShouldDispose
+                && !task.ShouldPublishProgress()
+            )
+                return HandlerResult.Skiped();
             var lastMessage =
                 $"[{context.SenderAccountAddress!.Email}] -> [{string.Join(",", currentAttempt.PreparedItem.Recipients.Select(x => x.Email))}]";
-            sendingGroup.LastMessage = lastMessage;
-            await sqlContext.SaveChangesAsync();
-
-            // 向用户推送发送组的进度
-            await context
-                .HubClient.GetUserClient(currentAttempt.PreparedItem.UserId)
-                // 推送发送组进度
-                .SendingGroupProgressChanged(
-                    new SendingGroupProgressArg(sendingGroup, context.GroupTaskStartDate)
-                );
+            var sendingGroup = await SendingGroupUpdater.UpdateAndNotifyAsync(
+                context.SqlContext,
+                currentAttempt.Descriptor.SendingGroupId,
+                context.HubClient,
+                context.GroupTaskStartDate,
+                lastMessage: lastMessage
+            );
 
             var senderAccount = context.SenderAccountAddress;
             if (senderAccount == null)

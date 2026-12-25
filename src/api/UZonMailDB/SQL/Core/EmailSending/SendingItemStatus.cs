@@ -1,4 +1,4 @@
-﻿namespace UzonMail.DB.SQL.Core.EmailSending
+namespace UzonMail.DB.SQL.Core.EmailSending
 {
     /// <summary>
     /// 邮件状态
@@ -49,5 +49,8 @@
         /// 已取消订阅
         /// </summary>
         Unsubscribed,
+        AwaitingConfirmation,
+        PartialSuccess,
+        Simulated,
     }
 }

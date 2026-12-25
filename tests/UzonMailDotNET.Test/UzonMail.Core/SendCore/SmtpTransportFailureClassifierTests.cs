@@ -15,8 +15,8 @@ public sealed class SmtpTransportFailureClassifierTests
     [TestMethod]
     [DataRow(421, SendFailureKind.Transient)]
     [DataRow(450, SendFailureKind.Transient)]
-    [DataRow(432, SendFailureKind.SenderAccountPermanent)]
-    [DataRow(530, SendFailureKind.SenderAccountPermanent)]
+    [DataRow(432, SendFailureKind.Transient)]
+    [DataRow(530, SendFailureKind.MessagePermanent)]
     [DataRow(535, SendFailureKind.SenderAccountPermanent)]
     [DataRow(538, SendFailureKind.SenderAccountPermanent)]
     public void StatusCode_IsClassified(int statusCode, SendFailureKind expected)
@@ -61,7 +61,7 @@ public sealed class SmtpTransportFailureClassifierTests
             SmtpErrorCode.RecipientNotAccepted,
             SmtpStatusCode.MailboxUnavailable,
             new MailboxAddress("recipient", "missing@example.com"),
-            "recipient rejected"
+            "5.1.1 recipient rejected"
         );
 
         var result = _classifier.Classify(exception);

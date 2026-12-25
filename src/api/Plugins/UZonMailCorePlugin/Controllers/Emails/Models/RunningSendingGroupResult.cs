@@ -14,10 +14,27 @@ namespace UzonMail.CorePlugin.Controllers.Emails.Models
         /// </summary>
         public double TotalCount { get; set; }
         public int SentCount { get; set; }
+        public int PartialSuccessCount { get; init; }
+        public int AwaitingConfirmationCount { get; init; }
         public int SuccessCount { get; set; }
         public SendingGroupStatus Status { get; set; }
         public string? StatusReason { get; set; }
         public DateTime? ResumeAtUtc { get; set; }
+
+        public RunningSendingGroupResult(SendingHistoryResult group)
+        {
+            Id = group.Id;
+            TotalCount = group.TotalCount;
+            SentCount = group.SentCount;
+            PartialSuccessCount = group.PartialSuccessCount;
+            AwaitingConfirmationCount = group.AwaitingConfirmationCount;
+            SuccessCount = group.SuccessCount;
+            Status = group.Status;
+            StatusReason = group.StatusReason;
+            ResumeAtUtc = group.ResumeAtUtc;
+            Subjects = group.Subjects;
+            Progress = TotalCount > 0 ? SentCount / TotalCount : 0;
+        }
 
         public RunningSendingGroupResult(SendingGroup group)
         {
@@ -29,7 +46,7 @@ namespace UzonMail.CorePlugin.Controllers.Emails.Models
             Status = group.Status;
             StatusReason = group.StatusReason;
             ResumeAtUtc = group.ResumeAtUtc;
-            Progress = SentCount * 1.0 / TotalCount;
+            Progress = TotalCount > 0 ? SentCount / TotalCount : 0;
         }
     }
 }

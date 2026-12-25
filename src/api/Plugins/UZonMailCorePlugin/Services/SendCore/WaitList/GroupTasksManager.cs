@@ -5,8 +5,6 @@ using Microsoft.Extensions.Options;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Runtime;
-using UzonMail.DB.Extensions;
-using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.EmailSending;
 using UzonMail.Utils.Web.Service;
 
@@ -38,7 +36,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
     /// </summary>
     public class GroupTasksManager(
         UserGroupTasksPools userTasksPools,
-        SqlContext sqlContext,
         IOptions<SendingQuotaOptions> quotaOptions
     ) : IScopedService
     {
@@ -67,26 +64,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
                 userId => new UserGroupTasksPool(userId, quotaOptions.Value.GroupFairShare)
             );
 
-            // 向发件管理器添加发件组
-            bool result = await groupTasks.AddSendingGroup(
-                sendingContext,
-                group.Id,
-                sendingItemIds
-            );
-
-            if (result)
-            {
-                // 更新发件组状态为发送中
-                await sqlContext.SendingGroups.UpdateAsync(
-                    x => x.Id == group.Id,
-                    x =>
-                        x.SetProperty(y => y.Status, SendingGroupStatus.Sending)
-                            .SetProperty(y => y.StatusReason, (string?)null)
-                            .SetProperty(y => y.ResumeAtUtc, (DateTime?)null)
-                );
-            }
-
-            return result;
+            return await groupTasks.AddSendingGroup(sendingContext, group, sendingItemIds);
         }
 
         public bool TryGetUserTasksPool(long userId, out UserGroupTasksPool? tasksPool)

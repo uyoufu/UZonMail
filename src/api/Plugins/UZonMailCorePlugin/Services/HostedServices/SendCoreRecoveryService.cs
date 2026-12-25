@@ -20,6 +20,37 @@ public sealed class SendCoreRecoveryService(
 
     public async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await using (var tx = await db.Database.BeginTransactionAsync(stoppingToken))
+        {
+            var interrupted = db.SendingItems.Where(x =>
+                x.Status == SendingItemStatus.Sending && x.AttemptId != null
+            );
+            var attempts = interrupted.Select(x => x.AttemptId);
+            await db
+                .SendingSubmissions.Where(x => attempts.Contains(x.AttemptId))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Uncertain, true), stoppingToken);
+            await db
+                .SendingItemRecipients.Where(x =>
+                    x.DeliveryStatus == RecipientDeliveryStatus.Submitting
+                    && attempts.Contains(x.AttemptId)
+                )
+                .ExecuteUpdateAsync(
+                    s =>
+                        s.SetProperty(
+                                x => x.DeliveryStatus,
+                                RecipientDeliveryStatus.AwaitingConfirmation
+                            )
+                            .SetProperty(x => x.Reason, "进程中断，等待确认"),
+                    stoppingToken
+                );
+            await interrupted.ExecuteUpdateAsync(
+                s =>
+                    s.SetProperty(x => x.Status, SendingItemStatus.AwaitingConfirmation)
+                        .SetProperty(x => x.SendResult, "进程中断，等待确认"),
+                stoppingToken
+            );
+            await tx.CommitAsync(stoppingToken);
+        }
         var groups = await db
             .SendingGroups.AsNoTracking()
             .Where(x =>

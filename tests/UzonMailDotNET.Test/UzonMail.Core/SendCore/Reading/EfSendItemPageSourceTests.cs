@@ -54,7 +54,7 @@ public sealed class EfSendItemPageSourceTests
             CancellationToken.None
         );
 
-        CollectionAssert.AreEqual(new long[] { 3, 4 }, results.Select(x => x.Id).ToArray());
+        CollectionAssert.AreEqual(new long[] { 3, 5 }, results.Select(x => x.Id).ToArray());
     }
 
     [TestMethod]
@@ -70,7 +70,7 @@ public sealed class EfSendItemPageSourceTests
         await database.Db.SaveChangesAsync();
 
         var results = await new EfSendItemPageSource(database.Db).ReadPageAsync(
-            new SendItemPageRequest(10, SendItemCursor.Start, 10, [2, 3, 4], true),
+            new SendItemPageRequest(10, SendItemCursor.Start, 10, [2, 3, 4], false),
             CancellationToken.None
         );
 

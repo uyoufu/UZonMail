@@ -10,6 +10,7 @@ using UzonMail.CorePlugin.Services.EmailDecorator.Interfaces;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Sender;
+using UzonMail.CorePlugin.Services.SendCore.Transport;
 
 namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains;
 
@@ -18,7 +19,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains;
 /// </summary>
 public sealed class LocalEmailSendingHandler(
     EmailSendersManager sendersManager,
-    PreparedSendItemValidator validator
+    PreparedSendItemValidator validator,
+    Limits.SendRateAdmission admission
 ) : AbstractSendingHandler
 {
     private static readonly ILog Logger = LogManager.GetLogger(typeof(LocalEmailSendingHandler));
@@ -53,22 +55,13 @@ public sealed class LocalEmailSendingHandler(
         if (currentAttempt == null)
             return HandlerResult.Skiped();
 
-        var validation = validator.Validate(currentAttempt.PreparedItem);
-        if (!validation.IsValid)
-        {
-            Logger.Warn($"数据验证失败: 发件项 {currentAttempt.Descriptor.Id} {validation.Message}");
-            context.TransportResult = TransportResult.Failure(
-                SendFailureKind.LocalData,
-                $"发件项数据验证失败：{validation.Message}"
-            );
-            return HandlerResult.Failed(context.TransportResult.Message);
-        }
-
-        var message = await CreateMimeMessageAsync(context, currentAttempt.PreparedItem);
-        var transport = sendersManager.GetEmailSender(
-            currentAttempt.PreparedItem.SenderAccount.SendingProtocol
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            context.CancellationToken,
+            context.GroupTask?.CancellationToken ?? default
         );
-        var result = await transport.SendAsync(context, message);
+        var result =
+            context.TransportResult
+            ?? await SubmitAsync(context, currentAttempt.PreparedItem, cancellation.Token);
         context.TransportResult = result;
 
         if (result.FailureKind == SendFailureKind.SenderAccountPermanent)
@@ -77,9 +70,184 @@ public sealed class LocalEmailSendingHandler(
         return result switch
         {
             { IsSuccess: true } => HandlerResult.Success(result.Message),
-            { FailureKind: SendFailureKind.Cancelled } => HandlerResult.Skiped(result.Message),
+            { FailureKind: SendFailureKind.Cancelled or SendFailureKind.RateLimited }
+                => HandlerResult.Skiped(result.Message),
             _ => HandlerResult.Failed(result.Message),
         };
+    }
+
+    private async Task<TransportResult> SubmitAsync(
+        SendingContext context,
+        PreparedSendItem item,
+        CancellationToken token
+    )
+    {
+        var batch = context.Batch;
+        var transport = sendersManager.GetEmailSender(item.SenderAccount.SendingProtocol);
+        if (batch == null)
+            return await SendOneAsync(context, item, transport, token);
+        var store = context.Provider.GetRequiredService<DeliveryStore>();
+        var pending = new Queue<string[]>();
+        pending.Enqueue(batch.Addresses);
+        var last = TransportResult.Failure(SendFailureKind.LocalData, "没有可投递地址");
+        while (pending.TryDequeue(out var addresses))
+        {
+            batch.Select(addresses);
+            await batch.FilterAsync(token);
+            if (batch.Addresses.Length == 0)
+                continue;
+            if (item.SourceItem.AttemptId != null || addresses.Length != batch.Addresses.Length)
+            {
+                item = await context.GroupTask!.PrepareRemainingAsync(context, item);
+                context.CurrentAttempt = context.CurrentAttempt! with { PreparedItem = item };
+                if (context.TransportResult is { } error)
+                    return error;
+            }
+            var validation = validator.Validate(item);
+            if (!validation.IsValid)
+                return TransportResult.Failure(SendFailureKind.LocalData, validation.Message);
+            context.ResultPersisted = false;
+            last = await SendOneAsync(context, item, transport, token);
+            if (
+                last.FailureKind
+                is SendFailureKind.RecipientBatch
+                    or SendFailureKind.RecipientTemporary
+                    or SendFailureKind.RecipientPermanent
+                    or SendFailureKind.HardBounce
+            )
+            {
+                await HandleRecipientFailureAsync(context, pending, store, last);
+                continue;
+            }
+            if (!last.IsSuccess || pending.Count == 0)
+                return last;
+            await store.SaveAsync(
+                context,
+                last,
+                new(SendAttemptDisposition.Succeeded, last.Message)
+            );
+        }
+        batch.Select([]);
+        return last;
+    }
+
+    private async Task<TransportResult> SendOneAsync(
+        SendingContext context,
+        PreparedSendItem item,
+        IEmailTransport transport,
+        CancellationToken token
+    )
+    {
+        var sender = item.SenderAccount;
+        var resolver = context.Provider.GetRequiredService<Networking.INetworkRouteResolver>();
+        var previous = sender.GetRotationTarget(item.SendingSetting.ChangeIpAfterEmailCount);
+        var resolved = await resolver.ResolveAsync(
+            new(
+                new(sender.UserId, sender.Id),
+                sender.SendingProtocol,
+                sender.Email,
+                item.EffectiveProxyId,
+                item.AvailableProxyIds,
+                previous
+            ),
+            token
+        );
+        if (!resolved.IsSuccess || resolved.Route is not { } route)
+            return resolved.RetryAtUtc is { } retry
+                ? TransportResult.Deferred(retry, resolved.Message)
+                : TransportResult.Failure(resolved.FailureKind, resolved.Message);
+        var blocked = await admission.AdmitAsync(context, route.EgressKey, token);
+        if (blocked != null)
+            return blocked;
+        MimeMessage message;
+        try
+        {
+            message = await CreateMimeMessageAsync(context, item);
+        }
+        catch (Exception ex)
+            when (ex
+                    is IOException
+                        or UnauthorizedAccessException
+                        or FormatException
+                        or ArgumentException
+            )
+        {
+            return TransportResult.Failure(
+                SendFailureKind.LocalData,
+                $"构造邮件失败（{ex.GetType().Name}）"
+            );
+        }
+        using var messageLifetime = message;
+        if (
+            context.Batch != null
+            && !await context
+                .Provider.GetRequiredService<DeliveryStore>()
+                .BeginAsync(
+                    context,
+                    message.MessageId ?? throw new InvalidDataException("缺少 Message-Id"),
+                    token
+                )
+        )
+            return TransportResult.Failure(SendFailureKind.Cancelled, "发件资格已失效");
+        if (route.ProxyClient != null)
+        {
+            if (previous == route.EgressKey)
+                await context
+                    .Provider.GetRequiredService<Sender.Smtp.ISmtpClientsManager>()
+                    .DisposeSmtpClientsAsync(new(sender.UserId, sender.Id));
+            sender.RecordRouteAttempt(route.EgressKey, previous != null);
+        }
+        return await transport.SendAsync(new(sender, route, message, context.SqlContext), token);
+    }
+
+    private static async Task HandleRecipientFailureAsync(
+        SendingContext context,
+        Queue<string[]> pending,
+        DeliveryStore store,
+        TransportResult result
+    )
+    {
+        var batch = context.Batch!;
+        var addresses = batch.Addresses;
+        var rejected = RecipientBatch.Normalize(result.RejectedRecipientEmail);
+        var item = context.CurrentAttempt!.PreparedItem;
+        if (!addresses.Contains(rejected) && addresses.Length > 1)
+        {
+            if (result.FailureKind == SendFailureKind.RecipientBatch)
+            {
+                var middle = addresses.Length / 2;
+                pending.Enqueue(addresses[..middle]);
+                pending.Enqueue(addresses[middle..]);
+                await store.SaveAsync(
+                    context,
+                    result,
+                    new(SendAttemptDisposition.Release, result.Message)
+                );
+            }
+            else
+                await store.SaveAsync(
+                    context,
+                    result,
+                    new(SendAttemptDisposition.Failed, result.Message)
+                );
+            return;
+        }
+        if (addresses.Length == 1)
+            rejected = addresses[0];
+        batch.Select([rejected]);
+        var count = batch
+            .Rows.First(row => RecipientBatch.Normalize(row.RecipientEmail) == rejected)
+            .TriedCount;
+        if (result.FailureKind == SendFailureKind.RecipientBatch)
+            result = result with { FailureKind = SendFailureKind.RecipientPermanent };
+        await store.SaveAsync(
+            context,
+            result,
+            SendAttemptDecisionPolicy.Decide(result, count, item.MaxRetryCount, null)
+        );
+        var remaining = addresses.Where(x => x != rejected).ToArray();
+        if (remaining.Length > 0)
+            pending.Enqueue(remaining);
     }
 
     private static async Task<MimeMessage> CreateMimeMessageAsync(
@@ -103,9 +271,11 @@ public sealed class LocalEmailSendingHandler(
         );
         message.ReplyTo.AddRange(item.ReplyToEmails.Select(x => new MailboxAddress(x, x)));
         message.Subject = item.Subject;
-        message.MessageId = string.IsNullOrWhiteSpace(item.SourceItem.InternetMessageId)
-            ? MimeUtils.GenerateMessageId()
-            : item.SourceItem.InternetMessageId;
+        message.MessageId =
+            item.SourceItem.AttemptId != null
+            || string.IsNullOrWhiteSpace(item.SourceItem.InternetMessageId)
+                ? MimeUtils.GenerateMessageId()
+                : item.SourceItem.InternetMessageId;
         item.SourceItem.InternetMessageId = message.MessageId;
         item.SourceItem.InternetMessageIdKey = message.MessageId.Trim().ToLowerInvariant();
 

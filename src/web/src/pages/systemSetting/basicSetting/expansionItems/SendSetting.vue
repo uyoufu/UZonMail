@@ -1,6 +1,7 @@
 <template>
   <q-expansion-item v-model="expanded" popup :icon="icon" :label="label" :caption="caption"
     header-class="text-primary card-like-borderless" @before-show="onBeforeShow" group="settings1">
+    <div class="q-px-md q-pt-sm text-caption">{{ t('pages.basicSettings.sendingLimitHierarchy') }}</div>
     <div class="row justify-start items-center q-pa-md">
       <q-input outlined class="col-auto-4" standout dense v-model.number="sendingSettingRef.maxSendCountPerEmailDay"
         :debounce="500" type="number" :label="t('pages.basicSettings.maxDailySendPerSenderAccount')" :placeholder="t('pages.basicSettings.zeroMeansUnlimited')">

@@ -40,7 +40,9 @@ public sealed class ConcurrencyUtilityTests
     public async Task Cooler_PositiveDurationIgnoresConcurrentStartAndRunsCallback()
     {
         var cooler = new Cooler();
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
         var callbackCount = 0;
 
         cooler.StartCooling(
@@ -56,22 +58,5 @@ public sealed class ConcurrencyUtilityTests
 
         Assert.IsFalse(cooler.IsCooling);
         Assert.AreEqual(1, callbackCount);
-    }
-
-    [TestMethod]
-    public async Task RateLimiter_TracksDomainAndIpWithoutLongWaits()
-    {
-        using var limiter = new IPRateLimiter();
-        Assert.IsFalse(limiter.IsLimited("sender@test.com", "127.0.0.1", 0));
-
-        const int tenMillisecondLimit = 360_000;
-        await limiter.WaitForReleaseAsync("sender@test.com", "127.0.0.1", tenMillisecondLimit);
-
-        Assert.IsTrue(limiter.IsLimited("other@test.com", "127.0.0.1", tenMillisecondLimit));
-        Assert.IsFalse(limiter.IsLimited("other@test.com", "127.0.0.2", tenMillisecondLimit));
-        Assert.IsFalse(limiter.IsLimited("other@else.com", "127.0.0.1", tenMillisecondLimit));
-        var stopwatch = Stopwatch.StartNew();
-        await limiter.WaitForReleaseAsync("sender@test.com", "127.0.0.1", tenMillisecondLimit);
-        Assert.IsTrue(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
     }
 }

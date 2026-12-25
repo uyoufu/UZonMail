@@ -9,6 +9,7 @@ using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Networking;
 using UzonMail.CorePlugin.Services.SendCore.Proxies.Clients;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
+using UzonMail.CorePlugin.Services.SendCore.Transport;
 using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Services.Settings.Model;
 using UzonMail.DB.SQL.Core.Emails;
@@ -29,7 +30,7 @@ public interface ISmtpSession : IDisposable
 
     int SentCount { get; }
 
-    void SetParams(SmtpClientKey clientKey, int cooldownMilliseconds);
+    void SetParams(SmtpClientKey clientKey);
 
     Task ConnectAsync(
         string host,
@@ -65,12 +66,24 @@ public interface ISmtpSessionFactory
 /// <summary>
 /// Manages SMTP sessions isolated by senderAccount, protocol profile, and network route.
 /// </summary>
+internal sealed class SmtpAcquisitionFailure : Result<ISmtpSessionLease>
+{
+    public TransportResult Failure { get; }
+
+    public SmtpAcquisitionFailure(TransportResult failure)
+    {
+        Failure = failure;
+        Message = failure.Message;
+        Ok = false;
+    }
+}
+
 public interface ISmtpClientsManager
 {
     IReadOnlyCollection<SmtpClientKey> SmtpClientKeys { get; }
 
     Task<Result<ISmtpSessionLease>> AcquireSmtpSessionAsync(
-        SendingContext context,
+        SenderEmailAddress senderAccount,
         NetworkRoute route,
         CancellationToken cancellationToken = default
     );
@@ -106,19 +119,19 @@ public sealed class SmtpClientsManager
         SmtpClientKey,
         Lazy<Task<SmtpSessionEntry>>
     > _creatingClients = [];
-    private readonly AppSettingsManager _settingsService;
+    private readonly DebugConfig? _debugConfig;
     private readonly SmtpConnector _connector;
     private readonly ISmtpSessionFactory _sessionFactory;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Task _maintenanceTask;
 
     public SmtpClientsManager(
-        AppSettingsManager settingsService,
+        DebugConfig? debugConfig,
         SmtpConnector connector,
         ISmtpSessionFactory sessionFactory
     )
     {
-        _settingsService = settingsService;
+        _debugConfig = debugConfig;
         _connector = connector;
         _sessionFactory = sessionFactory;
         _maintenanceTask = MaintainConnectionsAsync(_shutdown.Token);
@@ -127,7 +140,7 @@ public sealed class SmtpClientsManager
     public IReadOnlyCollection<SmtpClientKey> SmtpClientKeys => _clients.Keys.ToArray();
 
     public async Task<Result<ISmtpSessionLease>> AcquireSmtpSessionAsync(
-        SendingContext context,
+        SenderEmailAddress senderAccount,
         NetworkRoute route,
         CancellationToken cancellationToken = default
     )
@@ -135,7 +148,6 @@ public sealed class SmtpClientsManager
         if (_shutdown.IsCancellationRequested)
             return Result<ISmtpSessionLease>.Fail("SMTP 会话管理器正在停止");
 
-        var senderAccount = context.CurrentAttempt!.PreparedItem.SenderAccount;
         var key = new SmtpClientKey(
             new SenderAccountKey(senderAccount.UserId, senderAccount.Id),
             GetProfileFingerprint(senderAccount),
@@ -148,7 +160,7 @@ public sealed class SmtpClientsManager
             senderAccount.ConnectionSecurity.ToMailKitSecureSocketOptions(),
             senderAccount.SmtpAuthUserName ?? senderAccount.Email,
             senderAccount.PlainPassword ?? string.Empty,
-            context.Provider.GetRequiredService<DebugConfig>().IsDemo
+            _debugConfig?.IsDemo == true
         );
 
         try
@@ -158,11 +170,7 @@ public sealed class SmtpClientsManager
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_clients.TryGetValue(key, out var cached))
                 {
-                    var cachedLease = await TryAcquireReusableLeaseAsync(
-                        cached,
-                        context,
-                        cancellationToken
-                    );
+                    var cachedLease = await TryAcquireReusableLeaseAsync(cached);
                     if (cachedLease is not null)
                         return new Result<ISmtpSessionLease> { Data = cachedLease };
 
@@ -202,8 +210,10 @@ public sealed class SmtpClientsManager
         }
         catch (Exception exception)
         {
-            Logger.Warn($"创建 SMTP 会话 {key} 失败", exception);
-            return Result<ISmtpSessionLease>.Fail(exception.Message);
+            Logger.Warn($"创建 SMTP 会话失败 {exception.GetType().Name}");
+            return new SmtpAcquisitionFailure(
+                new SmtpTransportFailureClassifier().Classify(exception)
+            );
         }
     }
 
@@ -242,11 +252,7 @@ public sealed class SmtpClientsManager
         _shutdown.Dispose();
     }
 
-    private async Task<ISmtpSessionLease?> TryAcquireReusableLeaseAsync(
-        SmtpSessionEntry entry,
-        SendingContext context,
-        CancellationToken cancellationToken
-    )
+    private async Task<ISmtpSessionLease?> TryAcquireReusableLeaseAsync(SmtpSessionEntry entry)
     {
         var lease = entry.TryAcquireLease(InvalidateEntry);
         if (lease is null)
@@ -254,7 +260,10 @@ public sealed class SmtpClientsManager
 
         try
         {
-            if (!await IsReusableForContextAsync(lease, context, cancellationToken))
+            if (
+                lease.ClientKey.HasProxy
+                && (lease.ProxyClient is not ProxyClientAdapter proxy || !proxy.IsEnable)
+            )
             {
                 lease.Invalidate();
                 await lease.DisposeAsync();
@@ -269,27 +278,6 @@ public sealed class SmtpClientsManager
             await lease.DisposeAsync();
             throw;
         }
-    }
-
-    private async Task<bool> IsReusableForContextAsync(
-        ISmtpSessionLease lease,
-        SendingContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        if (!lease.ClientKey.HasProxy)
-            return true;
-        if (lease.ProxyClient is not ProxyClientAdapter proxy || !proxy.IsEnable)
-            return false;
-
-        var setting = await _settingsService.GetSetting<SendingSetting>(
-            context.SqlContext,
-            context.CurrentAttempt!.PreparedItem.UserId
-        );
-        var sentCount = await lease.GetSentCountAsync(cancellationToken);
-        return setting.ChangeIpAfterEmailCount <= 0
-            || sentCount == 0
-            || sentCount % setting.ChangeIpAfterEmailCount != 0;
     }
 
     private async Task<SmtpSessionEntry> GetOrCreateSessionEntryAsync(
@@ -322,11 +310,13 @@ public sealed class SmtpClientsManager
     {
         var client = _sessionFactory.Create();
         SmtpSessionEntry? createdEntry = null;
-        client.SetParams(key, 0);
+        client.SetParams(key);
         client.ProxyClient = proxyClient;
         try
         {
-            await _connector.ConnectAndAuthenticateAsync(client, profile, _shutdown.Token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            await _connector.ConnectAndAuthenticateAsync(client, profile, timeout.Token);
             _shutdown.Token.ThrowIfCancellationRequested();
 
             createdEntry = new SmtpSessionEntry(key, client, DisconnectAndDisposeAsync);
@@ -357,7 +347,10 @@ public sealed class SmtpClientsManager
                 var utcNow = DateTimeOffset.UtcNow;
                 foreach (var entry in _clients.ToArray())
                 {
-                    if (entry.Value.IsIdleExpired(utcNow, IdleSessionTimeout))
+                    if (
+                        entry.Value.ProxyClient is ProxyClientAdapter { IsEnable: false }
+                        || entry.Value.IsIdleExpired(utcNow, IdleSessionTimeout)
+                    )
                     {
                         await RetireEntryAsync(
                             entry.Key,

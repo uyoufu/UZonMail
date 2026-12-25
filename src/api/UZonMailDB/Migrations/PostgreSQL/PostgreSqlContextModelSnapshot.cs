@@ -1787,6 +1787,15 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<long?>("ActualSenderAccountId")
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<string>("AttachmentUsageIds")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("BCC")
                         .HasColumnType("text");
 
@@ -1807,6 +1816,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<bool>("EnableEmailTracker")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("FailureCategory")
+                        .HasColumnType("text");
 
                     b.Property<string>("InReplyToInternetMessageId")
                         .HasMaxLength(1000)
@@ -1840,6 +1852,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("OrganizationId")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("ProtocolStatusCode")
+                        .HasColumnType("integer");
+
                     b.Property<long>("ProxyId")
                         .HasColumnType("bigint");
 
@@ -1859,6 +1874,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.PrimitiveCollection<string>("ReferenceInternetMessageIds")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("RetryAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("SendDate")
                         .HasColumnType("timestamp with time zone");
@@ -1880,6 +1898,9 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     b.Property<string>("Subject")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("TriedCount")
                         .HasColumnType("integer");
@@ -1906,10 +1927,19 @@ namespace UzonMail.DB.Migrations.PostgreSQL
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("DeliveryStatus")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHardBounce")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsHidden")
@@ -1923,11 +1953,17 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("OrganizationId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
                     b.Property<long>("RecipientContactId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("RecipientEmail")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("RetryAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Role")
                         .HasColumnType("integer");
@@ -1941,9 +1977,66 @@ namespace UzonMail.DB.Migrations.PostgreSQL
                     b.Property<long>("SendingItemId")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("TriedCount")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.ToTable("SendingItemRecipients");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.SendingSubmission", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InternetMessageIdKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("Recipients")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("SendingItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Uncertain")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("InternetMessageIdKey");
+
+                    b.HasIndex("SendingItemId");
+
+                    b.ToTable("SendingSubmissions");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccount", b =>

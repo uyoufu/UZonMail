@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using log4net;
@@ -184,7 +185,9 @@ namespace UzonMail.Utils.Http.Request
         /// 发送并返回响应
         /// </summary>
         /// <returns></returns>
-        public async Task<HttpResponseMessage> SendAsync()
+        public async Task<HttpResponseMessage> SendAsync(
+            CancellationToken cancellationToken = default
+        )
         {
             BuildUri();
 
@@ -196,7 +199,11 @@ namespace UzonMail.Utils.Http.Request
             try
             {
                 // 尝试发送请求
-                return await _httpClient.SendAsync(this);
+                return await _httpClient.SendAsync(this, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (HttpRequestException ex)
             {
@@ -250,9 +257,11 @@ namespace UzonMail.Utils.Http.Request
         /// 获取带有 Reponse 的结果
         /// </summary>
         /// <returns></returns>
-        public async Task<(JObject?, HttpResponseMessage)> GetJsonAsync2()
+        public async Task<(JObject?, HttpResponseMessage)> GetJsonAsync2(
+            CancellationToken cancellationToken = default
+        )
         {
-            var response = await SendAsync();
+            var response = await SendAsync(cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.Warn($"请求失败：{response.StatusCode}, 消息: {response.ReasonPhrase}");

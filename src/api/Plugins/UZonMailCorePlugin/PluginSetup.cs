@@ -21,6 +21,14 @@ namespace UzonMail.CorePlugin
 
             // SendCore 的租约、重试与限流必须共享同一时间源，测试环境可替换为可控时间。
             services.TryAddSingleton(TimeProvider.System);
+            services
+                .AddHttpClient(
+                    nameof(Services.SendCore.Sender.MsGraph.MsGraphClient),
+                    client => client.Timeout = TimeSpan.FromSeconds(60)
+                )
+                .ConfigurePrimaryHttpMessageHandler(
+                    () => new HttpClientHandler { AllowAutoRedirect = false }
+                );
             services.AddHostedService<ImapIdleCoordinator>();
             services.TryAddSingleton<StartupHealthCheck>();
             services.AddHealthChecks().AddCheck<StartupHealthCheck>("startup");

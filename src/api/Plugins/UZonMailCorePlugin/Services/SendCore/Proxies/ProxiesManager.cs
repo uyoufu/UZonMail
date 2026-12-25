@@ -11,6 +11,14 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
     /// </summary>
     public interface IProxiesManager
     {
+        void Invalidate() { }
+        Task<IProxyHandler?> GetAlternativeAsync(
+            IServiceProvider provider,
+            long userId,
+            string email,
+            IReadOnlyList<long> ids,
+            string previousEgress
+        ) => Task.FromResult<IProxyHandler?>(null);
         Task UpdateUserProxies(IServiceProvider serviceProvider, long userId);
 
         Task<IProxyHandler?> GetProxyHandler(
@@ -41,6 +49,26 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
         public ProxiesManager()
         {
             _maintainTask = MaintainLoopAsync(_maintainCts.Token);
+        }
+
+        public Task<IProxyHandler?> GetAlternativeAsync(
+            IServiceProvider provider,
+            long userId,
+            string email,
+            IReadOnlyList<long> ids,
+            string previousEgress
+        )
+        {
+            if (!_userProxyManagers.TryGetValue(userId, out var manager))
+                return Task.FromResult<IProxyHandler?>(null);
+            return Task.FromResult(manager.RandomProxyHandler(email, [.. ids], previousEgress));
+        }
+
+        public void Invalidate()
+        {
+            foreach (var pair in _userProxyManagers)
+                if (_userProxyManagers.TryRemove(pair))
+                    pair.Value.DisposeHandler();
         }
 
         public async Task UpdateUserProxies(IServiceProvider serviceProvider, long userId)
@@ -112,7 +140,14 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
                 using var timer = new PeriodicTimer(MaintainInterval);
                 while (await timer.WaitForNextTickAsync(cancellationToken))
                 {
-                    await MaintainManagersAsync();
+                    try
+                    {
+                        await MaintainManagersAsync();
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        _logger.Warn($"代理维护失败 {ex.GetType().Name}");
+                    }
                 }
             }
             catch (OperationCanceledException)

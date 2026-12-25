@@ -138,7 +138,9 @@ namespace UzonMail.CorePlugin.Controllers.Emails
             // 查找发件组
             var sendingGroup = await db
                 .SendingGroups.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Id == sendingGroupId);
+                .FirstOrDefaultAsync(x =>
+                    x.Id == sendingGroupId && x.UserId == tokenService.GetUserSqlId()
+                );
             if (sendingGroup == null)
             {
                 return false.ToFailResponse("发件组不存在");
@@ -168,14 +170,32 @@ namespace UzonMail.CorePlugin.Controllers.Emails
             // 查找发件组
             var sendingGroup = await db
                 .SendingGroups.AsNoTracking()
-                .Where(x => x.Id == sendingGroupId)
+                .Where(x => x.Id == sendingGroupId && x.UserId == tokenService.GetUserSqlId())
                 .FirstOrDefaultAsync();
             if (sendingGroup == null)
             {
                 return false.ToFailResponse("发件组不存在");
             }
 
-            // 重新开始发件
+            if (sendingGroup.Status is not (SendingGroupStatus.Pause or SendingGroupStatus.Cancel))
+                return false.ToFailResponse("仅可恢复暂停或已取消的任务");
+            if (sendingGroup.Status == SendingGroupStatus.Cancel)
+            {
+                var cancelled = db.SendingItems.Where(x =>
+                    x.SendingGroupId == sendingGroupId && x.Status == SendingItemStatus.Cancel
+                );
+                await db
+                    .SendingItemRecipients.Where(x =>
+                        cancelled.Select(i => i.Id).Contains(x.SendingItemId)
+                        && x.DeliveryStatus == RecipientDeliveryStatus.Cancelled
+                    )
+                    .ExecuteUpdateAsync(s =>
+                        s.SetProperty(x => x.DeliveryStatus, RecipientDeliveryStatus.Pending)
+                    );
+                await cancelled.ExecuteUpdateAsync(s =>
+                    s.SetProperty(x => x.Status, SendingItemStatus.Pending)
+                );
+            }
             await sendingService.SendNow(sendingGroup);
 
             return true.ToSuccessResponse();
@@ -191,7 +211,7 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         {
             // 查找发件组
             var sendingGroup = await db.SendingGroups.FirstOrDefaultAsync(x =>
-                x.Id == sendingGroupId
+                x.Id == sendingGroupId && x.UserId == tokenService.GetUserSqlId()
             );
             if (sendingGroup == null)
             {
@@ -218,7 +238,9 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         public async Task<ResponseResult<bool>> ResendSendingItem(long sendingItemId)
         {
             var sendingItem = await db
-                .SendingItems.Where(x => x.Id == sendingItemId)
+                .SendingItems.Where(x =>
+                    x.Id == sendingItemId && x.UserId == tokenService.GetUserSqlId()
+                )
                 .Include(x => x.SendingGroup)
                 .FirstOrDefaultAsync();
             if (sendingItem == null)
@@ -237,6 +259,13 @@ namespace UzonMail.CorePlugin.Controllers.Emails
                 return false.ToFailResponse("发件组已全部成功，不支持重发");
             }
 
+            if (
+                sendingItem.Status
+                    is not (SendingItemStatus.PartialSuccess or SendingItemStatus.Failed)
+                || sendingItem.IsHardBounce
+            )
+                return false.ToFailResponse("该邮件没有可重发的地址");
+            await PrepareResendAsync(sendingGroup.Id, sendingItem.Id);
             await sendingService.SendNow(sendingGroup, [sendingItem.Id]);
 
             return true.ToSuccessResponse();
@@ -252,7 +281,7 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         {
             // 查找发件项
             var sendingGroup = await db.SendingGroups.FirstOrDefaultAsync(x =>
-                x.Id == sendingGroupId
+                x.Id == sendingGroupId && x.UserId == tokenService.GetUserSqlId()
             );
             if (sendingGroup == null)
             {
@@ -267,8 +296,127 @@ namespace UzonMail.CorePlugin.Controllers.Emails
                 return false.ToFailResponse("发件组已全部成功，不支持重发");
             }
 
-            // 重新发送
+            await PrepareResendAsync(sendingGroup.Id, null);
             await sendingService.SendNow(sendingGroup);
+            return true.ToSuccessResponse();
+        }
+
+        private async Task PrepareResendAsync(long groupId, long? itemId)
+        {
+            var userId = tokenService.GetUserSqlId();
+            var items = db.SendingItems.Where(x =>
+                x.SendingGroupId == groupId
+                && x.UserId == userId
+                && (!itemId.HasValue || x.Id == itemId)
+                && !x.IsHardBounce
+                && (
+                    x.Status == SendingItemStatus.Failed
+                    || x.Status == SendingItemStatus.PartialSuccess
+                )
+            );
+            var retryIds = items
+                .Where(i =>
+                    i.Status == SendingItemStatus.Failed
+                    || db.SendingItemRecipients.Any(r =>
+                        r.SendingItemId == i.Id
+                        && r.DeliveryStatus == RecipientDeliveryStatus.Failed
+                    )
+                )
+                .Select(i => i.Id);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db
+                .SendingItemRecipients.Where(x =>
+                    retryIds.Contains(x.SendingItemId)
+                    && x.DeliveryStatus == RecipientDeliveryStatus.Failed
+                )
+                .ExecuteUpdateAsync(s =>
+                    s.SetProperty(x => x.DeliveryStatus, RecipientDeliveryStatus.Pending)
+                        .SetProperty(x => x.TriedCount, 0)
+                        .SetProperty(x => x.RetryAtUtc, (DateTime?)null)
+                );
+            await items
+                .Where(i =>
+                    i.Status == SendingItemStatus.Failed
+                    || db.SendingItemRecipients.Any(r =>
+                        r.SendingItemId == i.Id
+                        && r.DeliveryStatus == RecipientDeliveryStatus.Pending
+                    )
+                )
+                .ExecuteUpdateAsync(s =>
+                    s.SetProperty(i => i.Status, SendingItemStatus.Pending)
+                        .SetProperty(i => i.TriedCount, 0)
+                );
+            await transaction.CommitAsync();
+        }
+
+        [HttpPost("sending-items/{id:long}/resolve")]
+        public async Task<ResponseResult<bool>> ResolveDelivery(long id, ResolveDeliveryDto request)
+        {
+            var userId = tokenService.GetUserSqlId();
+            if (
+                request.Action is not ("accept" or "resend")
+                || request.Addresses is not { Length: > 0 }
+            )
+                return false.ToFailResponse("确认参数无效");
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var item = await db
+                .SendingItems.Include(x => x.SendingGroup)
+                .FirstOrDefaultAsync(x =>
+                    x.UserId == userId
+                    && x.Id == id
+                    && x.Status == SendingItemStatus.AwaitingConfirmation
+                );
+            if (item == null)
+                return false.ToFailResponse("邮件不存在或已处理");
+            var rows = await db
+                .SendingItemRecipients.Where(x => x.SendingItemId == id)
+                .ToListAsync();
+            var target = rows.Where(x =>
+                    x.AttemptId == request.AttemptId
+                    && x.DeliveryStatus == RecipientDeliveryStatus.AwaitingConfirmation
+                )
+                .ToList();
+            if (
+                target.Count == 0
+                || !target
+                    .Select(x => x.RecipientEmail?.Trim())
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(request.Addresses)
+            )
+                return false.ToFailResponse("待确认范围已变更");
+            var accepted = request.Action == "accept";
+            var changed = await db
+                .SendingSubmissions.Where(x =>
+                    x.AttemptId == request.AttemptId && x.SendingItemId == id && x.Uncertain
+                )
+                .ExecuteUpdateAsync(s =>
+                    s.SetProperty(x => x.Uncertain, false).SetProperty(x => x.Accepted, accepted)
+                );
+            if (changed != 1)
+                return false.ToFailResponse("本次投递已处理");
+            foreach (var row in target)
+            {
+                row.DeliveryStatus = accepted
+                    ? RecipientDeliveryStatus.Accepted
+                    : RecipientDeliveryStatus.Pending;
+                row.Reason = accepted ? "人工确认已受理" : "人工确认重发";
+                row.RetryAtUtc = null;
+            }
+            item.Status = Services.SendCore.RecipientBatch.Status(rows);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            if (
+                item.Status == SendingItemStatus.Pending
+                && item.SendingGroup.Status
+                    is SendingGroupStatus.Finish
+                        or SendingGroupStatus.Sending
+            )
+                await sendingService.SendNow(item.SendingGroup, [id]);
+            else
+                await Services.SendCore.Utils.SendingGroupUpdater.UpdateSendingGroupSentInfo(
+                    db,
+                    item.SendingGroupId
+                );
             return true.ToSuccessResponse();
         }
     }

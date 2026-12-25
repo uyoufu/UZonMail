@@ -21,7 +21,7 @@ public sealed class EfSendItemPageSource(SqlContext db)
             .ExcludeHardBounceItems()
             .Where(x =>
                 x.Status == SendingItemStatus.Created
-                || x.Status == SendingItemStatus.Failed
+                || (!request.IncludePending && x.Status == SendingItemStatus.Failed)
                 || (request.IncludePending && x.Status == SendingItemStatus.Pending)
             )
             .Where(x =>
@@ -39,7 +39,8 @@ public sealed class EfSendItemPageSource(SqlContext db)
                 x.Id,
                 x.SendingGroupId,
                 x.SenderAccountId,
-                x.TriedCount
+                x.TriedCount,
+                x.RetryAtUtc
             ))
             .Take(request.Take)
             .ToListAsync(cancellationToken);

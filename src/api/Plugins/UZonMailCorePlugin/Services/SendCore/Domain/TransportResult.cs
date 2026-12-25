@@ -13,6 +13,11 @@ public enum SendFailureKind
     LocalData,
     Cancelled,
     Unknown,
+    RateLimited,
+    Uncertain,
+    Simulated,
+    RecipientTemporary,
+    RecipientBatch,
 }
 
 public sealed record TransportResult(
@@ -22,9 +27,15 @@ public sealed record TransportResult(
     int? ProtocolStatusCode = null,
     string? ErrorCode = null,
     string? RejectedRecipientEmail = null,
-    string? ReceiptId = null
+    string? ReceiptId = null,
+    DateTimeOffset? RetryAtUtc = null
 )
 {
+    public bool IsUncertain => FailureKind == SendFailureKind.Uncertain;
+
+    public static TransportResult Deferred(DateTimeOffset retryAtUtc, string reason) =>
+        new(false, SendFailureKind.RateLimited, reason, RetryAtUtc: retryAtUtc);
+
     public static TransportResult Success(string? receiptId = null, string message = "success") =>
         new(true, SendFailureKind.None, message, ReceiptId: receiptId);
 

@@ -13,7 +13,12 @@ public sealed class SenderAccountRetirementHandler(
     protected override async Task<IHandlerResult> HandleCore(SendingContext context)
     {
         if (context.SenderAccountRetirement != null)
-            return HandlerResult.Skiped();
+        {
+            await context
+                .Provider.GetRequiredService<SenderAccountLinkedGroupCleanupService>()
+                .CleanupAsync(context.SenderAccountAddress!, context.GroupTaskStartDate);
+            return HandlerResult.Success();
+        }
 
         var senderAccount = context.SenderAccountAddress;
         if (senderAccount == null || !senderAccount.ShouldDispose)

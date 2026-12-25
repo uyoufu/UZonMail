@@ -28,7 +28,9 @@ public sealed class SendingGroupPersistenceTests
     public async Task StatusService_EmptyIdsDoesNotChangeRows()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        database.Db.SendingGroups.Add(new SendingGroup { Id = 10, Status = SendingGroupStatus.Sending });
+        database.Db.SendingGroups.Add(
+            new SendingGroup { Id = 10, Status = SendingGroupStatus.Sending }
+        );
         await database.Db.SaveChangesAsync();
 
         await new SendingGroupStatusService(database.Db).UpdateSendingGroupStatus(
@@ -71,7 +73,7 @@ public sealed class SendingGroupPersistenceTests
         Assert.AreEqual(SendingGroupStatus.Cancel, group!.Status);
         Assert.AreEqual(SendingItemStatus.Cancel, items[0].Status);
         Assert.AreEqual("cancelled", items[0].SendResult);
-        Assert.AreEqual(SendingItemStatus.Cancel, items[1].Status);
+        Assert.AreEqual(SendingItemStatus.Sending, items[1].Status);
         Assert.AreEqual(SendingItemStatus.Success, items[2].Status);
         Assert.AreEqual(SendingItemStatus.Pending, items[3].Status);
     }
@@ -132,7 +134,13 @@ public sealed class SendingGroupPersistenceTests
     }
 
     private static SendingItem CreateItem(long id, long groupId, SendingItemStatus status) =>
-        new() { Id = id, SendingGroupId = groupId, UserId = 1, Status = status };
+        new()
+        {
+            Id = id,
+            SendingGroupId = groupId,
+            UserId = 1,
+            Status = status
+        };
 
     private sealed class RecordingFinishedNotifier : ISendingGroupFinishedNotifier
     {

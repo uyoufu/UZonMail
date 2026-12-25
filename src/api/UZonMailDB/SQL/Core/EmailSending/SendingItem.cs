@@ -130,6 +130,20 @@ namespace UzonMail.DB.SQL.Core.EmailSending
         /// </summary>
         public int TriedCount { get; set; }
 
+        /// <summary>仅供当前 MIME 与正文装饰使用，每次提交单独生成。</summary>
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public string? UnsubscribeToken { get; set; }
+
+        public Guid? AttemptId { get; set; }
+        public DateTime? SubmittedAtUtc { get; set; }
+        public DateTime? RetryAtUtc { get; set; }
+        public int? ProtocolStatusCode { get; set; }
+        public string? FailureCategory { get; set; }
+        public long? ActualSenderAccountId { get; set; }
+
+        [JsonField]
+        public List<long>? AttachmentUsageIds { get; set; }
+
         /// <summary>
         /// 是否因目标邮箱硬退信而失败。
         /// </summary>

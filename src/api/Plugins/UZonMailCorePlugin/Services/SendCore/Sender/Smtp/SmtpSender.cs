@@ -1,6 +1,7 @@
 using log4net;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
+using UzonMail.CorePlugin.Services.SendCore.Limits;
 using UzonMail.CorePlugin.Services.SendCore.Networking;
 using UzonMail.CorePlugin.Services.SendCore.Proxies.Clients;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
@@ -10,109 +11,69 @@ using UzonMail.DB.SQL.Core.Emails;
 namespace UzonMail.CorePlugin.Services.SendCore.Sender.Smtp;
 
 public sealed class SmtpSender(
-    IPRateLimiter ipRateLimiter,
     ITransportFailureClassifier failureClassifier,
     SmtpConnector connector,
     ISmtpClientsManager clientManager
 ) : IEmailTransport
 {
-    private const int MaxTransportAttempts = 3;
     private static readonly ILog Logger = LogManager.GetLogger(typeof(SmtpSender));
 
     public SendingProtocol Type => SendingProtocol.Smtp;
 
     public async Task<TransportResult> SendAsync(
-        SendingContext context,
-        MimeKit.MimeMessage message,
+        TransportRequest request,
         CancellationToken cancellationToken = default
     )
     {
-        var sendItem = context.CurrentAttempt!.PreparedItem;
-        TransportResult? lastResult = null;
-
-        for (var attempt = 1; attempt <= MaxTransportAttempts; attempt++)
+        var route = request.Route;
+        var acquired = await clientManager.AcquireSmtpSessionAsync(
+            request.Sender,
+            route,
+            cancellationToken
+        );
+        if (!acquired || acquired.Data is null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var routeResolver = context.Provider.GetRequiredService<INetworkRouteResolver>();
-            var routeResult = await routeResolver.ResolveAsync(
-                new NetworkRouteRequest(
-                    new SenderAccountKey(sendItem.SenderAccount.UserId, sendItem.SenderAccount.Id),
-                    sendItem.SenderAccount.SendingProtocol,
-                    sendItem.SenderAccount.Email,
-                    sendItem.EffectiveProxyId,
-                    sendItem.AvailableProxyIds
-                ),
-                cancellationToken
+            if (acquired is SmtpAcquisitionFailure failed)
+                return failed.Failure;
+            return TransportResult.Failure(
+                route.Kind == NetworkRouteKind.Direct
+                    ? SendFailureKind.Network
+                    : SendFailureKind.Proxy,
+                acquired.Message
             );
-            if (!routeResult.IsSuccess || routeResult.Route is null)
-            {
-                lastResult = TransportResult.Failure(routeResult.FailureKind, routeResult.Message);
-                if (attempt == MaxTransportAttempts)
-                    return lastResult;
-                continue;
-            }
-
-            var clientResult = await clientManager.AcquireSmtpSessionAsync(
-                context,
-                routeResult.Route,
-                cancellationToken
-            );
-            if (!clientResult || clientResult.Data is null)
-            {
-                var kind =
-                    routeResult.Route.Kind != NetworkRouteKind.Direct
-                        ? SendFailureKind.Proxy
-                        : SendFailureKind.Network;
-                lastResult = TransportResult.Failure(kind, clientResult.Message);
-                routeResult.Route.ProxyClient?.MarkHealthless();
-            }
-            else
-            {
-                await using var clientLease = clientResult.Data;
-                await ipRateLimiter.WaitForReleaseAsync(
-                    context,
-                    sendItem.SenderAccount.Email,
-                    clientLease.ProxyClient?.ProxyHost
-                );
-
-                if (clientLease.ProxyClient is ProxyClientAdapter adapter && !adapter.IsEnable)
-                {
-                    lastResult = TransportResult.Failure(SendFailureKind.Proxy, "代理在发送前已失效");
-                    clientLease.Invalidate();
-                }
-                else
-                {
-                    try
-                    {
-                        var receiptId = await clientLease.SendMessageAsync(
-                            message,
-                            cancellationToken
-                        );
-                        Logger.Info(
-                            $"邮件发送完成：{sendItem.SenderAccount.Email} -> {string.Join(",", sendItem.Recipients.Select(x => x.Email))}"
-                        );
-                        return TransportResult.Success(receiptId);
-                    }
-                    catch (Exception exception)
-                    {
-                        lastResult = failureClassifier.Classify(exception);
-                        if (
-                            lastResult.FailureKind
-                                is SendFailureKind.Network
-                                    or SendFailureKind.Proxy
-                            && clientLease.ProxyClient is ProxyClientAdapter failedProxy
-                        )
-                            failedProxy.MarkHealthless();
-                        clientLease.Invalidate();
-                    }
-                }
-            }
-
-            if (!ShouldRetryTransport(lastResult) || attempt == MaxTransportAttempts)
-                return lastResult;
         }
-
-        return lastResult ?? TransportResult.Failure(SendFailureKind.Unknown, "SMTP 发送未返回结果");
+        await using var lease = acquired.Data;
+        if (lease.ProxyClient is ProxyClientAdapter proxy && !proxy.IsEnable)
+        {
+            lease.Invalidate();
+            return TransportResult.Failure(SendFailureKind.Proxy, "代理在发送前已失效");
+        }
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            var response = await lease.SendMessageAsync(request.Message, timeout.Token);
+            if (response == "调试模式中已阻止真实发件")
+                return new(true, SendFailureKind.Simulated, response);
+            return new(true, SendFailureKind.None, "SMTP 已受理", 250);
+        }
+        catch (Exception exception)
+        {
+            var result = failureClassifier.Classify(exception);
+            if (
+                result.FailureKind
+                is SendFailureKind.Network
+                    or SendFailureKind.Cancelled
+                    or SendFailureKind.Unknown
+            )
+                result = TransportResult.Failure(
+                    SendFailureKind.Uncertain,
+                    "SMTP 提交结果待确认",
+                    errorCode: exception.GetType().Name
+                );
+            lease.Invalidate();
+            return result;
+        }
     }
 
     public async Task<TransportResult> ValidateAsync(
@@ -142,7 +103,7 @@ public sealed class SmtpSender(
             return TransportResult.Failure(routeResult.FailureKind, routeResult.Message);
 
         using var client = scopeServiceProvider.GetRequiredService<ThrottlingSmtpClient>();
-        client.SetParams(senderAccount.Email, 0);
+        client.SetParams(senderAccount.Email);
         client.ProxyClient = routeResult.Route!.ProxyClient;
         try
         {
@@ -161,7 +122,7 @@ public sealed class SmtpSender(
         }
         catch (Exception exception)
         {
-            Logger.Warn(exception);
+            Logger.Warn(exception.GetType().Name);
             return failureClassifier.Classify(exception);
         }
         finally
@@ -187,11 +148,4 @@ public sealed class SmtpSender(
             return TransportResult.Failure(SendFailureKind.LocalData, "SMTP 密码不能为空");
         return null;
     }
-
-    private static bool ShouldRetryTransport(TransportResult result) =>
-        result.FailureKind
-            is SendFailureKind.Transient
-                or SendFailureKind.Network
-                or SendFailureKind.Proxy
-                or SendFailureKind.Unknown;
 }

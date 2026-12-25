@@ -62,6 +62,16 @@
 
         <q-separator />
 
+        <q-card-section v-if="emailDetail.deliveryResults?.length" class="q-py-sm scroll" style="max-height: 150px">
+          <div v-for="(row, index) in emailDetail.deliveryResults" :key="index" class="row items-center q-gutter-sm">
+            <span>{{ row.role }} {{ row.email }}</span>
+            <span>{{ t('sendDetail.delivery.' + row.status) }} {{ row.reason }}</span>
+            <template v-if="row.status === 'AwaitingConfirmation' && row.attemptId">
+              <q-btn flat dense :disable="resolving" :label="t('sendDetail.accept')" @click="onResolve(row.attemptId, 'accept')" />
+              <q-btn flat dense :disable="resolving" :label="t('sendDetail.resend')" @click="onResolve(row.attemptId, 'resend')" />
+            </template>
+          </div>
+        </q-card-section>
         <q-card-section class="email-detail-dialog__body column no-wrap q-pa-none">
           <div class="email-detail-dialog__section-title q-px-md q-py-sm">
             <q-icon name="article" class="q-mr-xs" />
@@ -109,12 +119,14 @@
 import { format, useDialogPluginComponent } from 'quasar'
 import {
   getSendingItemDetail,
+  resolveDelivery,
   type IEmailAddress,
   type ISendingItemAttachment,
   type ISendingItemDetail
 } from 'src/api/sendingItem'
 import CommonBtn from 'src/components/buttons/CommonBtn.vue'
 import { useFileUsageDownload } from 'src/compositions/useFileUsageDownload'
+import { confirmOperation } from 'src/utils/dialog'
 import { formatDate } from 'src/utils/format'
 import { useI18n } from 'vue-i18n'
 
@@ -159,6 +171,20 @@ function createSandboxedEmailDocument(content: string): string {
   responsiveStyles.textContent = 'html,body{max-width:100%;overflow-wrap:anywhere}img,video{max-width:100%;height:auto}'
   emailDocument.head.append(responsiveStyles)
   return `<!doctype html>${emailDocument.documentElement.outerHTML}`
+}
+
+const resolving = ref(false)
+async function onResolve(attemptId: string, action: string) {
+  const addresses = emailDetail.value?.deliveryResults?.filter(row => row.attemptId === attemptId && row.status === 'AwaitingConfirmation').map(row => row.email) ?? []
+  const confirmed = await confirmOperation(t('sendDetail.confirmation'), t(action === 'accept' ? 'sendDetail.accept' : 'sendDetail.resendRisk', { addresses: addresses.join(', ') }))
+  if (!confirmed || resolving.value) return
+  resolving.value = true
+  try {
+    await resolveDelivery(props.sendingItemId, attemptId, addresses, action)
+    await onLoadEmailDetail()
+  } finally {
+    resolving.value = false
+  }
 }
 
 async function onLoadEmailDetail(): Promise<void> {

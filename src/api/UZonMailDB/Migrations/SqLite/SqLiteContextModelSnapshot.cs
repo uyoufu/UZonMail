@@ -1730,6 +1730,15 @@ namespace UzonMail.DB.Migrations.SqLite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("ActualSenderAccountId")
+                        .HasColumnType("INTEGER");
+
+                    b.PrimitiveCollection<string>("AttachmentUsageIds")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BCC")
                         .HasColumnType("TEXT");
 
@@ -1750,6 +1759,9 @@ namespace UzonMail.DB.Migrations.SqLite
 
                     b.Property<bool>("EnableEmailTracker")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("FailureCategory")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("InReplyToInternetMessageId")
                         .HasMaxLength(1000)
@@ -1783,6 +1795,9 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<long>("OrganizationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("ProtocolStatusCode")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("ProxyId")
                         .HasColumnType("INTEGER");
 
@@ -1801,6 +1816,9 @@ namespace UzonMail.DB.Migrations.SqLite
 
                     b.PrimitiveCollection<string>("ReferenceInternetMessageIds")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RetryAtUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("SendDate")
@@ -1822,6 +1840,9 @@ namespace UzonMail.DB.Migrations.SqLite
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Subject")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TriedCount")
@@ -1847,10 +1868,19 @@ namespace UzonMail.DB.Migrations.SqLite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("DeliveryStatus")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsHardBounce")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsHidden")
@@ -1864,10 +1894,16 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<long>("OrganizationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("RecipientContactId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("RecipientEmail")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RetryAtUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Role")
@@ -1882,9 +1918,64 @@ namespace UzonMail.DB.Migrations.SqLite
                     b.Property<long>("SendingItemId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("TriedCount")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("SendingItemRecipients");
+                });
+
+            modelBuilder.Entity("UzonMail.DB.SQL.Core.EmailSending.SendingSubmission", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InternetMessageIdKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ObjectId")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("_id");
+
+                    b.Property<string>("Recipients")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SendingItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Uncertain")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("InternetMessageIdKey");
+
+                    b.HasIndex("SendingItemId");
+
+                    b.ToTable("SendingSubmissions");
                 });
 
             modelBuilder.Entity("UzonMail.DB.SQL.Core.Emails.EmailAccount", b =>

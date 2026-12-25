@@ -60,6 +60,7 @@ namespace UzonMail.DB.SQL
         public DbSet<SendingGroup> SendingGroups { get; set; }
         public DbSet<SendingItem> SendingItems { get; set; }
         public DbSet<SendingItemRecipient> SendingItemRecipients { get; set; }
+        public DbSet<SendingSubmission> SendingSubmissions { get; set; }
 
         public DbSet<ReceivingAccount> ReceivingAccounts { get; set; }
         public DbSet<ReceivingAccountImapCredential> ReceivingAccountImapCredentials { get; set; }

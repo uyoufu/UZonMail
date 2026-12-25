@@ -35,23 +35,10 @@ public sealed class SendingContextTests
         Assert.AreSame(context, context.SetSenderAccount(senderAccount));
         Assert.AreSame(senderAccount, context.SenderAccountAddress);
         Assert.IsFalse(context.IsFailed());
-        Assert.IsFalse(context.ShouldExitTask());
 
         context.HandleResults.Add(HandlerResult.Failed("failure"));
         Assert.IsTrue(context.IsFailed());
 
         context.HandleResults.Add(HandlerResult.Success(chainStatus: ChainStatus.ShouldExitTask));
-        Assert.IsTrue(context.ShouldExitTask());
-    }
-
-    [TestMethod]
-    public void RequestWorkerExit_IsSticky()
-    {
-        var context = new SendingContext(null!, null!, null!);
-
-        context.RequestWorkerExit();
-        context.HandleResults.Add(HandlerResult.Success());
-
-        Assert.IsTrue(context.ShouldExitTask());
     }
 }

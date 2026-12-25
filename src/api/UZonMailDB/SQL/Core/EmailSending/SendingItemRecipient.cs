@@ -10,6 +10,12 @@ namespace UzonMail.DB.SQL.Core.EmailSending
     public class SendingItemRecipient : OrgId
     {
         public long SendingItemId { get; set; }
+        public RecipientDeliveryStatus DeliveryStatus { get; set; }
+        public Guid? AttemptId { get; set; }
+        public string? Reason { get; set; }
+        public DateTime? RetryAtUtc { get; set; }
+        public int TriedCount { get; set; }
+        public bool IsHardBounce { get; set; }
 
         public long RecipientContactId { get; set; }
 
@@ -32,6 +38,22 @@ namespace UzonMail.DB.SQL.Core.EmailSending
         /// 发送日期
         /// </summary>
         public DateTime SendDate { get; set; }
+    }
+
+    public enum RecipientDeliveryStatus
+    {
+        Legacy,
+        Pending,
+        Submitting,
+        Accepted,
+        TemporaryFailure,
+        Rejected,
+        Suppressed,
+        Unsubscribed,
+        Cancelled,
+        AwaitingConfirmation,
+        Simulated,
+        Failed
     }
 
     public enum RecipientRole

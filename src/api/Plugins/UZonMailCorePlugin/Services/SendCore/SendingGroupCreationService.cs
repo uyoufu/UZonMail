@@ -51,13 +51,23 @@ namespace UzonMail.CorePlugin.Services.SendCore
                         .Recipients.Select(x => x.Email)
                         .ToHashSet(StringComparer.OrdinalIgnoreCase)
                     : null;
-            await FilterInvalidRecipients(sendingGroupData, organizationId);
-            if (
-                inboxReplyRecipients is not null
-                && sendingGroupData.Recipients.Count != inboxReplyRecipients.Count
-            )
-                throw new KnownException("回复名单中有组织标记为无效的收件人");
             await ValidateSenderAccounts(userId, sendingGroupData);
+            var proxyIds = (sendingGroupData.ProxyIds ?? [])
+                .Concat(
+                    sendingGroupData.Data?.Select(x => x.SelectTokenOrDefault("proxyId", 0L)) ?? []
+                )
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+            if (
+                proxyIds.Count
+                != await db.Proxies.CountAsync(x =>
+                    proxyIds.Contains(x.Id)
+                    && x.IsActive
+                    && (x.UserId == userId || x.IsShared && x.OrganizationId == organizationId)
+                )
+            )
+                throw new KnownException("代理不存在或无权使用");
 
             await db.RunTransaction(async ctx =>
             {
@@ -65,8 +75,17 @@ namespace UzonMail.CorePlugin.Services.SendCore
                 {
                     var templateIds = sendingGroupData.Templates.Select(t => t.Id).ToList();
                     sendingGroupData.Templates = ctx
-                        .EmailTemplates.Where(x => templateIds.Contains(x.Id))
+                        .EmailTemplates.Where(x =>
+                            templateIds.Contains(x.Id)
+                            && (
+                                x.UserId == userId
+                                || x.ShareToUsers.Any(u => u.Id == userId)
+                                || x.ShareToOrganizations.Any(o => o.Id == organizationId)
+                            )
+                        )
                         .ToList();
+                    if (sendingGroupData.Templates.Count != templateIds.Distinct().Count())
+                        throw new KnownException("模板不存在或无权使用");
                 }
 
                 if (sendingGroupData.SenderAccounts != null)
@@ -75,8 +94,14 @@ namespace UzonMail.CorePlugin.Services.SendCore
                         .SenderAccounts.Select(t => t.Id)
                         .ToList();
                     sendingGroupData.SenderAccounts = ctx
-                        .SenderAccounts.Where(x => senderAccountIds.Contains(x.Id))
+                        .SenderAccounts.Where(x =>
+                            senderAccountIds.Contains(x.Id) && x.EmailAccount.UserId == userId
+                        )
                         .ToList();
+                    if (
+                        sendingGroupData.SenderAccounts.Count != senderAccountIds.Distinct().Count()
+                    )
+                        throw new KnownException("发件箱不存在或无权使用");
                     sendingGroupData.SenderAccountCount = sendingGroupData.SenderAccounts.Count;
                 }
 
@@ -94,6 +119,8 @@ namespace UzonMail.CorePlugin.Services.SendCore
                                 )
                                 .ToListAsync()
                             : [];
+                    if (sendingGroupData.Attachments.Count != fileUsageIds.Distinct().Count())
+                        throw new KnownException("附件不存在或无权使用");
                 }
 
                 var orgSetting = await settingsService.GetSetting<SendingSetting>(ctx, userId);
@@ -231,52 +258,6 @@ namespace UzonMail.CorePlugin.Services.SendCore
         /// 移除直选和 Excel 中已被当前组织标记为无效的收件箱
         /// 收件组在生成发送项时展开，因此由生成器使用同一组织条件过滤
         /// </summary>
-        private async Task FilterInvalidRecipients(
-            SendingGroup sendingGroupData,
-            long organizationId
-        )
-        {
-            var recipientEmails = sendingGroupData
-                .Recipients.Select(x => x.Email)
-                .Concat(
-                    sendingGroupData
-                        .Data?.OfType<JObject>()
-                        .Select(x =>
-                            x.SelectTokenOrDefault("recipientEmail", string.Empty) ?? string.Empty
-                        ) ?? []
-                )
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => x.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (recipientEmails.Count == 0)
-                return;
-
-            var invalidEmails = (
-                await db
-                    .RecipientContacts.AsNoTracking()
-                    .IgnoreQueryFilters()
-                    .Where(x =>
-                        x.OrganizationId == organizationId
-                        && x.ValidationStatus == RecipientValidationStatus.Invalid
-                        && recipientEmails.Contains(x.Email)
-                    )
-                    .Select(x => x.Email)
-                    .ToListAsync()
-            ).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (invalidEmails.Count == 0)
-                return;
-
-            sendingGroupData.Recipients.RemoveAll(x => invalidEmails.Contains(x.Email));
-            foreach (var data in sendingGroupData.Data?.OfType<JObject>().ToList() ?? [])
-            {
-                var recipientEmail =
-                    data.SelectTokenOrDefault("recipientEmail", string.Empty) ?? string.Empty;
-                if (invalidEmails.Contains(recipientEmail.Trim()))
-                    data.Remove();
-            }
-        }
-
         private async Task ValidateSenderAccounts(long userId, SendingGroup sendingGroupData)
         {
             _logger.Debug("开始验证发件箱");
@@ -295,10 +276,27 @@ namespace UzonMail.CorePlugin.Services.SendCore
                     .Data?.Select(x => x.SelectTokenOrDefault("senderEmail", ""))
                     .Where(x => !string.IsNullOrEmpty(x)) ?? [];
 
-            var allSenderAccountIds = senderAccountIds.Concat(dataSenderAccountIds).ToList();
+            var allSenderAccountIds = senderAccountIds
+                .Concat(dataSenderAccountIds)
+                .Distinct()
+                .ToList();
+            var groupIds = groupSenderAccountIds
+                .Concat(sendingGroupData.RecipientContactGroups?.Select(g => g.Id) ?? [])
+                .Distinct()
+                .ToList();
+            if (
+                await db.EmailGroups.CountAsync(x => x.UserId == userId && groupIds.Contains(x.Id))
+                    != groupIds.Count
+                || await db.SenderAccounts.CountAsync(x =>
+                    x.EmailAccount.UserId == userId && allSenderAccountIds.Contains(x.Id)
+                ) != allSenderAccountIds.Count
+            )
+                throw new KnownException("发件箱或邮箱组不存在或无权使用");
             var invalidSenderAccounts = await db
                 .SenderAccounts.AsNoTracking()
-                .Where(x => x.Status != SenderAccountStatus.Valid)
+                .Where(x =>
+                    x.EmailAccount.UserId == userId && x.Status != SenderAccountStatus.Valid
+                )
                 .Where(x =>
                     allSenderAccountIds.Contains(x.Id)
                     || excelSenderEmails.Contains(x.EmailAccount.Email)

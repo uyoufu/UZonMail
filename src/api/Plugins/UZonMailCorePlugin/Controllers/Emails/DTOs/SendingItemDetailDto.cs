@@ -5,6 +5,7 @@ namespace UzonMail.CorePlugin.Controllers.Emails.DTOs
     /// </summary>
     public sealed class SendingItemDetailDto
     {
+        public List<RecipientDeliveryDto> DeliveryResults { get; set; } = [];
         public long Id { get; set; }
         public string Subject { get; set; } = string.Empty;
         public string SenderEmail { get; set; } = string.Empty;

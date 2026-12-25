@@ -17,6 +17,8 @@ namespace UzonMail.CorePlugin.SignalRHubs.SendEmail
             SendingGroupId = sendingGroup.Id;
             SuccessCount = sendingGroup.SuccessCount;
             SentCount = sendingGroup.SentCount;
+            PartialSuccessCount = sendingGroup.PartialSuccessCount;
+            AwaitingConfirmationCount = sendingGroup.AwaitingConfirmationCount;
             Subject = sendingGroup.GetFirstSubject();
         }
 
@@ -36,6 +38,8 @@ namespace UzonMail.CorePlugin.SignalRHubs.SendEmail
         /// 已发送的数量
         /// </summary>
         public int SentCount { get; set; }
+        public int PartialSuccessCount { get; set; }
+        public int AwaitingConfirmationCount { get; set; }
 
         /// <summary>
         /// 单个邮件主题

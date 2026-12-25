@@ -10,7 +10,10 @@ namespace UzonMail.CorePlugin.Services.Settings;
 /// <summary>
 /// 提供继承设置模型的依赖驱动缓存访问。
 /// </summary>
-public sealed class AppSettingsManager(IDBCacheManager cacheManager) : ISingletonService
+public sealed class AppSettingsManager(
+    IDBCacheManager cacheManager,
+    SendingSettingsChanges? changes = null
+) : ISingletonService
 {
     /// <summary>
     /// 获取指定所有者的设置；依赖变化时自动返回重新构建的新实例。
@@ -34,16 +37,18 @@ public sealed class AppSettingsManager(IDBCacheManager cacheManager) : ISingleto
     /// <summary>
     /// 在数据库提交成功后发布最新原始设置快照。
     /// </summary>
-    public Task SetAppSettingSourceAsync(
+    public async Task SetAppSettingSourceAsync(
         AppSetting setting,
         CancellationToken cancellationToken = default
     )
     {
         var settingKey = AppSettingCacheKey.FromSetting(setting);
-        return cacheManager.SetSourceAsync(
+        await cacheManager.SetSourceAsync(
             AppSettingSnapshot.GetSourceKey(settingKey),
             AppSettingSnapshot.FromSetting(setting),
             cancellationToken
         );
+        if (setting.Key == nameof(SendingSetting))
+            changes?.Notify();
     }
 }

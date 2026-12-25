@@ -499,7 +499,7 @@ export default {
       maxSendPerIpDomainHour: 'Maximum sends per IP/domain/hour',
       maxSendPerIpDomainHourTooltip: 'Maximum hourly sends for each sender domain on the current IP',
       maxSendPerProxySenderAccount: 'Maximum sends per proxy and sender account',
-      maxSendPerProxySenderAccountTooltip: 'Maximum total sends for a proxy and sender account combination',
+      maxSendPerProxySenderAccountTooltip: 'Rotate the proxy after this many attempts per sender. Reconnect if only one is available.',
       mergedRecipientsRecommendation: 'Keep this value moderate, around 20; a value that is too high may cause sending to fail',
       mergedRecipientsTooltip: 'Set how many recipients are merged into one email',
       minimumRecipientCooldown: 'Minimum receiving interval (hours)',
@@ -524,6 +524,7 @@ export default {
       save: 'Save',
       saveSettings: 'Save settings',
       saveSuccess: 'Saved successfully',
+      sendingLimitHierarchy: 'System limits apply to the instance, organization limits to its members combined, and user limits to that user. All levels apply together. Zero disables only this level. IP/domain rates are paced per egress and sender-domain pair.',
       sendSettings: 'Sending settings',
       sendSettingsCaption: 'Configure sending intervals, maximum send counts, and more',
       separateEmailsWithComma: 'Separate multiple recipient addresses with English commas',
@@ -1023,6 +1024,24 @@ export default {
     variableManagement: 'Variable Management'
   },
   sendDetail: {
+    partial: 'Partially accepted',
+    confirmation: 'Awaiting confirmation',
+    accept: 'Confirm acceptance',
+    resendRisk: 'Resending may duplicate delivery to {addresses}. Continue?',
+    delivery: {
+      Legacy: 'Historical result',
+      Pending: 'Pending',
+      Submitting: 'Submitting',
+      Accepted: 'Accepted',
+      TemporaryFailure: 'Retry pending',
+      Rejected: 'Rejected',
+      Suppressed: 'Suppressed',
+      Unsubscribed: 'Unsubscribed',
+      Cancelled: 'Cancelled',
+      AwaitingConfirmation: 'Awaiting confirmation',
+      Simulated: 'Simulated',
+      Failed: 'Failed'
+    },
     all: 'All',
     attachments: 'Attachments',
     back: 'Back to sending history',
@@ -1188,6 +1207,7 @@ export default {
     deviceId: 'Device ID'
   },
   unsubscribePage: {
+    email: 'Your email address',
     previewTitle: 'Unsubscribe page preview',
     unsubscribe: 'Unsubscribe',
     unsubscribed: 'Unsubscribed'

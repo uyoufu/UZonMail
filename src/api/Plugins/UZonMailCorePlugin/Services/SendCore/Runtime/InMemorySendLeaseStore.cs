@@ -29,7 +29,7 @@ public sealed class InMemorySendLeaseStore : ISendLeaseStore, ISingletonService<
                     return false;
                 }
 
-                _leases[activeLeaseId] = activeLease with { State = SendLeaseState.Expired };
+                _leases.Remove(activeLeaseId);
                 _activeItems.Remove(item.Id);
             }
 
@@ -55,8 +55,7 @@ public sealed class InMemorySendLeaseStore : ISendLeaseStore, ISingletonService<
                 .ToList();
             foreach (var current in expired)
             {
-                var updated = current with { State = SendLeaseState.Expired };
-                _leases[current.LeaseId] = updated;
+                _leases.Remove(current.LeaseId);
                 _activeItems.Remove(current.Item.Id);
             }
 
@@ -79,23 +78,11 @@ public sealed class InMemorySendLeaseStore : ISendLeaseStore, ISingletonService<
                 return false;
             }
 
-            if (current.State != SendLeaseState.Active || current.ExpiresAt <= now)
-            {
-                if (current.State == SendLeaseState.Active)
-                {
-                    current = current with { State = SendLeaseState.Expired };
-                    _leases[leaseId] = current;
-                    _activeItems.Remove(current.Item.Id);
-                }
-
-                lease = current;
-                return false;
-            }
-
-            lease = current with { State = targetState };
-            _leases[leaseId] = lease;
+            _leases.Remove(leaseId);
             _activeItems.Remove(current.Item.Id);
-            return true;
+            var expired = current.ExpiresAt <= now;
+            lease = current with { State = expired ? SendLeaseState.Expired : targetState };
+            return !expired;
         }
     }
 }

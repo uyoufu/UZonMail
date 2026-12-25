@@ -146,10 +146,24 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             var settings = await settingService.GetAppSetting(key, type);
             if (settings == null)
             {
-                return new SendingSetting().ToSuccessResponse();
+                var defaults = new SendingSetting();
+                if (type != AppSettingType.System)
+                {
+                    defaults.MinSenderAccountCooldownSecond = 0;
+                    defaults.MaxSenderAccountCooldownSecond = 0;
+                }
+                return defaults.ToSuccessResponse();
             }
 
-            return settings.Json!.ToObject<SendingSetting>()!.ToSuccessResponse();
+            var result = settings.Json!.ToObject<SendingSetting>()!;
+            if (type != AppSettingType.System)
+            {
+                result.MinSenderAccountCooldownSecond =
+                    settings.Json["minSenderAccountCooldownSecond"]?.ToObject<int>() ?? 0;
+                result.MaxSenderAccountCooldownSecond =
+                    settings.Json["maxSenderAccountCooldownSecond"]?.ToObject<int>() ?? 0;
+            }
+            return result.ToSuccessResponse();
         }
 
         /// <summary>

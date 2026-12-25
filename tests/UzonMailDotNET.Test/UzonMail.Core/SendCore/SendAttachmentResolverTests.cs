@@ -25,7 +25,7 @@ public sealed class SendAttachmentResolverTests
     }
 
     [TestMethod]
-    public async Task ResolveAsync_ReturnsExistingFilesAndSkipsMissingFiles()
+    public async Task ResolveAsync_ReportsMissingFilesAndReturnsExistingFiles()
     {
         var rootDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(rootDirectory);
@@ -41,11 +41,23 @@ public sealed class SendAttachmentResolverTests
             database.Db.FileUsages.AddRange(existing, missing);
             await database.Db.SaveChangesAsync();
 
-            var results = await new SendAttachmentResolver(database.Db).ResolveAsync(
-                new SendingItem
-                {
-                    Attachments = [new FileUsage { Id = existing.Id }, new FileUsage { Id = missing.Id }],
-                }
+            var resolver = new SendAttachmentResolver(database.Db);
+            await Assert.ThrowsExactlyAsync<FileNotFoundException>(
+                () =>
+                    resolver.ResolveAsync(
+                        new SendingItem
+                        {
+                            UserId = owner.Id,
+                            Attachments =
+                            [
+                                new FileUsage { Id = existing.Id },
+                                new FileUsage { Id = missing.Id }
+                            ],
+                        }
+                    )
+            );
+            var results = await resolver.ResolveAsync(
+                new SendingItem { UserId = owner.Id, Attachments = [existing] }
             );
 
             Assert.HasCount(1, results);

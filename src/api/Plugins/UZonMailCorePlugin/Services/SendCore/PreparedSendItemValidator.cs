@@ -33,7 +33,7 @@ public sealed class PreparedSendItemValidator : ISingletonService
         if (addressValidation != null)
             return addressValidation;
 
-        if (item.Recipients.Count == 0)
+        if (item.Recipients.Count == 0 && item.CC.Count == 0 && item.BCC.Count == 0)
         {
             return SendItemValidationResult.Invalid(
                 SendItemValidationFailure.MissingRecipients,

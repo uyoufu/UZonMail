@@ -53,6 +53,7 @@ public sealed class ImapMessageContentService(
                 cancellationToken
             ) ?? throw RemoteMessageUnavailable();
 
+        await new DeliveryReportProcessor(db).ApplyAsync(userId, mimeMessage, cancellationToken);
         var cachedAt = DateTime.UtcNow;
         mailboxMessage.CachedHtmlBody = mimeMessage.HtmlBody;
         mailboxMessage.CachedTextBody = mimeMessage.TextBody;

@@ -33,8 +33,14 @@ namespace UzonMail.CorePlugin.Services.EmailDecorator
             Dictionary<string, string> emailItemVariables =
                 new()
                 {
-                    { "recipientContact", decoratorParams.Recipients.First().Email },
-                    { "recipientContactName", decoratorParams.Recipients.First().Name ?? "" },
+                    {
+                        "recipientContact",
+                        decoratorParams.Recipients.FirstOrDefault()?.Email ?? ""
+                    },
+                    {
+                        "recipientContactName",
+                        decoratorParams.Recipients.FirstOrDefault()?.Name ?? ""
+                    },
                     { "senderAccount", decoratorParams.SenderAccount.Email },
                     { "senderAccountName", decoratorParams.SenderAccount.Name ?? "" }
                 };

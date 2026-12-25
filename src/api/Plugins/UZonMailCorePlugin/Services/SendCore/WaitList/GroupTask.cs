@@ -9,6 +9,7 @@ using UzonMail.CorePlugin.Services.SendCore.Proxies;
 using UzonMail.CorePlugin.Services.SendCore.Reading;
 using UzonMail.CorePlugin.Services.SendCore.Runtime;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
+using UzonMail.CorePlugin.Services.SendCore.Utils;
 using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Services.Settings.Model;
 using UzonMail.CorePlugin.SignalRHubs.Extensions;
@@ -30,7 +31,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
     /// </summary>
     /// <remarks>
     /// </remarks>
-    public class GroupTask(
+    public partial class GroupTask(
         SenderAccountRuntimeFactory senderAccountRuntimeFactory,
         ISendItemReaderPool readerPool,
         ISendPayloadReader payloadReader,
@@ -46,6 +47,16 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
         private readonly SemaphoreSlim _initLock = new(1, 1);
         private SendItemReaderSession? _reader;
         private bool _startNotified;
+        private long _lastProgress;
+
+        internal bool ShouldPublishProgress()
+        {
+            var now = Environment.TickCount64;
+            var previous = Interlocked.Read(ref _lastProgress);
+            return now - previous >= 250
+                && Interlocked.CompareExchange(ref _lastProgress, now, previous) == previous;
+        }
+
         private readonly ConcurrentDictionary<long, DelayedItem> _delayedItems = [];
         private readonly ConcurrentDictionary<long, SendLease> _activeLeases = [];
         private readonly CancellationTokenSource _lifetime = new();
@@ -129,6 +140,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
             && _delayedItems.IsEmpty
             && _reader is not { IsCompleted: false };
 
+        public CancellationToken CancellationToken => _lifetime.Token;
+
         public int ReadyCount => _sendItemQueue.ReadyCount;
 
         public int ActiveCount => _sendItemQueue.ActiveCount;
@@ -183,10 +196,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
             // 邮件级别的发件箱在初始化发送项时，再添加
             _senderAccountGroupIds =
                 sendingGroup.SenderAccountGroups?.Select(group => group.Id).ToList() ?? [];
-            await LoadNextSharedSenderAccountPage(sendingContext);
-
-            // 保存所使用的代理
             ProxyIds = sendingGroup.ProxyIds ?? [];
+            await LoadNextSharedSenderAccountPage(sendingContext);
 
             // 更新代理缓存
             var proxyManager = sendingContext.Provider.GetRequiredService<IProxiesManager>();
@@ -244,6 +255,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
                     .Union(groupedSenderAccounts)
                     .Where(senderAccount =>
                         senderAccount.Id > _sharedSenderAccountCursor
+                        && senderAccount.EmailAccount.UserId == UserId
+                        && (ProxyIds.Count == 0 || senderAccount.Protocol == SendingProtocol.Smtp)
                         && senderAccount.Status == SenderAccountStatus.Valid
                     )
                     .OrderBy(senderAccount => senderAccount.Id)
@@ -296,13 +309,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
                 var sqlContext = sendingContext.Provider.GetRequiredService<SqlContext>();
                 if (_reader == null)
                 {
-                    _reader = readerPool.Open(
-                        SendingGroupId,
-                        sendingItemIds,
-                        includePending: _sendingGroup.Status
-                            is SendingGroupStatus.Sending
-                                or SendingGroupStatus.WaitingForQuotaReset
-                    );
+                    _reader = readerPool.Open(SendingGroupId, sendingItemIds, includePending: true);
                     await LoadNextPage(sendingContext);
                 }
                 else if (sendingItemIds is { Count: > 0 })
@@ -316,7 +323,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
                             .ExcludeHardBounceItems()
                             .Where(x =>
                                 x.Status == SendingItemStatus.Created
-                                || x.Status == SendingItemStatus.Failed
+                                || x.Status == SendingItemStatus.Pending
                             )
                             .OrderBy(x => x.SenderAccountId)
                             .ThenBy(x => x.Id)
@@ -324,7 +331,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
                                 x.Id,
                                 x.SendingGroupId,
                                 x.SenderAccountId,
-                                x.TriedCount
+                                x.TriedCount,
+                                x.RetryAtUtc
                             ))
                             .ToListAsync();
                         await RegisterDescriptors(sendingContext, descriptors);
@@ -333,6 +341,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
 
                 // 更新当前发件组的数据
                 await UpdateSendingGroupInfo(sqlContext, SendingGroupId);
+                if (_sendingGroup.Status != SendingGroupStatus.Sending)
+                    return false;
 
                 // 通知用户，任务已开始
                 if (!_startNotified)
@@ -356,96 +366,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
             }
         }
 
-        private async Task LoadNextPage(SendingContext sendingContext)
-        {
-            if (_reader == null || _reader.IsCompleted)
-                return;
-
-            await _reader.EnsureBufferedAsync();
-            var descriptors = new List<SendItemDescriptor>();
-            while (_reader.TryRead(out var descriptor))
-                descriptors.Add(descriptor!);
-
-            await RegisterDescriptors(sendingContext, descriptors);
-        }
-
-        private async Task RegisterDescriptors(
-            SendingContext sendingContext,
-            IReadOnlyList<SendItemDescriptor> descriptors
-        )
-        {
-            if (descriptors.Count == 0)
-                return;
-
-            var existingIds = _sendItemQueue.SendingItemIds.ToHashSet();
-            var pending = descriptors.Where(x => !existingIds.Contains(x.Id)).ToList();
-            if (pending.Count == 0)
-                return;
-
-            var sqlContext = sendingContext.SqlContext;
-            var specificSenderAccountIds = pending
-                .Where(x => x.SenderAccountId > 0)
-                .Select(x => x.SenderAccountId)
-                .Distinct()
-                .ToList();
-            var senderAccounts = await sqlContext
-                .SenderAccounts.AsNoTracking()
-                .Where(x => specificSenderAccountIds.Contains(x.Id))
-                .Include(x => x.EmailAccount)
-                .ThenInclude(x => x.OAuthCredential)
-                .Include(x => x.SmtpCredential)
-                .ToListAsync();
-            var validSenderAccountIds = senderAccounts.Select(x => x.Id).ToHashSet();
-            var invalidIds = pending
-                .Where(x =>
-                    x.SenderAccountId > 0 && !validSenderAccountIds.Contains(x.SenderAccountId)
-                )
-                .Select(x => x.Id)
-                .ToList();
-            if (invalidIds.Count > 0)
-            {
-                await sqlContext.SendingItems.UpdateAsync(
-                    x => invalidIds.Contains(x.Id),
-                    x =>
-                        x.SetProperty(y => y.Status, SendingItemStatus.Invalid)
-                            .SetProperty(y => y.SendDate, DateTime.UtcNow)
-                            .SetProperty(y => y.SendResult, "指定的发件箱已被删除")
-                );
-                pending.RemoveAll(x => invalidIds.Contains(x.Id));
-            }
-
-            _sendItemQueue.AddRange(pending);
-
-            var senderAccountsPool =
-                sendingContext.Provider.GetRequiredService<SenderAccountsManager>();
-            foreach (var senderAccount in senderAccounts)
-            {
-                var itemIds = pending
-                    .Where(x => x.SenderAccountId == senderAccount.Id)
-                    .Select(x => x.Id)
-                    .ToList();
-                if (itemIds.Count == 0)
-                    continue;
-                senderAccountsPool.AddSenderAccount(
-                    senderAccountRuntimeFactory.Create(
-                        senderAccount,
-                        SendingGroupId,
-                        SenderEmailAddressType.Specific,
-                        itemIds
-                    )
-                );
-            }
-
-            var pendingIds = pending.Select(x => x.Id).ToList();
-            if (pendingIds.Count > 0)
-            {
-                await sqlContext.SendingItems.UpdateAsync(
-                    x => pendingIds.Contains(x.Id),
-                    x => x.SetProperty(y => y.Status, SendingItemStatus.Pending)
-                );
-            }
-        }
-
         /// <summary>
         /// 更新发件组信息，并保存到数据库中
         /// </summary>
@@ -455,332 +375,18 @@ namespace UzonMail.CorePlugin.Services.SendCore.WaitList
         private async Task UpdateSendingGroupInfo(SqlContext sqlContext, long sendingGroupId)
         {
             // 获取成功数、失败数、总数
-            var sendingGroup = await sqlContext
-                .SendingGroups.Where(x => x.Id == sendingGroupId)
-                .FirstOrDefaultAsync();
-            if (sendingGroup == null)
-                return;
-
-            // 更新发件组的信息
-            sendingGroup.Status = SendingGroupStatus.Sending;
-            var items = sqlContext
-                .SendingItems.AsNoTracking()
-                .Where(x => x.SendingGroupId == sendingGroup.Id);
-            sendingGroup.TotalCount = await items.CountAsync();
-            sendingGroup.SuccessCount = await items.CountAsync(x =>
-                x.Status >= SendingItemStatus.Success
+            var sendingGroup = await SendingGroupUpdater.UpdateSendingGroupSentInfo(
+                sqlContext,
+                sendingGroupId
             );
-            // 有发送日期的项，表示已经发送过了
-            sendingGroup.SentCount =
-                await items.CountAsync(x => x.Status <= SendingItemStatus.Cancel)
-                + sendingGroup.SuccessCount;
-            // 开始发送日期
-            if (sendingGroup.SendStartDate == DateTime.MinValue)
-                sendingGroup.SendStartDate = DateTime.UtcNow;
-            // 保存组状态
-            await sqlContext.SaveChangesAsync();
-
-            // 更新到当前类中
+            // 组状态由任务池在注册时写入。这里仅同步最新进度。
             _sendingGroup.Status = sendingGroup.Status;
             _sendingGroup.TotalCount = sendingGroup.TotalCount;
             _sendingGroup.SuccessCount = sendingGroup.SuccessCount;
             _sendingGroup.SentCount = sendingGroup.SentCount;
+            _sendingGroup.PartialSuccessCount = sendingGroup.PartialSuccessCount;
+            _sendingGroup.AwaitingConfirmationCount = sendingGroup.AwaitingConfirmationCount;
             _sendingGroup.SendStartDate = sendingGroup.SendStartDate;
-        }
-
-        /// <summary>
-        /// 获取发件项
-        /// </summary>
-        /// <returns></returns>
-        public async Task<SendItemExecution?> GetEmailItem(SendingContext sendingContext)
-        {
-            // 保存当前组的开始日期
-            sendingContext.GroupTaskStartDate = _startDate;
-            sendingContext.GroupTask = this;
-
-            var senderAccount = sendingContext.SenderAccountAddress;
-            if (senderAccount == null)
-                return null;
-
-            // 判断是否为当前组对应的发件箱
-            if (!senderAccount.ContainsSendingGroup(SendingGroupId))
-                return null;
-
-            // 从列表中移除发件项并转换成 sendItem
-            var execution = await GetEmailItemFromDb(sendingContext);
-            if (execution == null)
-            {
-                await LoadNextPage(sendingContext);
-                execution = await GetEmailItemFromDb(sendingContext);
-                if (execution == null)
-                    return null;
-            }
-
-            // 当前租约进入回收站后预取下一页，避免最后一项提交时误判组已结束。
-            if (_sendItemQueue.ReadyCount < 50)
-                await LoadNextPage(sendingContext);
-
-            // 推送开始发件
-            await sendingContext
-                .HubClient.GetUserClient(UserId)
-                .SendingItemStatusChanged(
-                    new SendingItemStatusChangedArg(execution.PreparedItem.SourceItem)
-                    {
-                        Status = SendingItemStatus.Sending
-                    }
-                );
-
-            return execution;
-        }
-
-        /// <summary>
-        /// 从数据库中获取发件项
-        /// </summary>
-        /// <param name="sendingContext"></param>
-        /// <returns></returns>
-        private async Task<SendItemExecution?> GetEmailItemFromDb(SendingContext sendingContext)
-        {
-            var senderAccount =
-                sendingContext.SenderAccountAddress
-                ?? throw new Exception("GetSendItem 调用失败, 请先获取发件箱");
-
-            // 先发指定项
-            SendItemDescriptor? descriptor = null;
-            var bindingType = senderAccount.GetTypeForSendingGroup(SendingGroupId);
-            if (bindingType.HasFlag(SenderEmailAddressType.Specific))
-            {
-                // 获取特定项
-                descriptor = _sendItemQueue.AcquireSpecific(senderAccount.Id);
-            }
-
-            // 若特定项已经发完，则从共享项中获取
-            if (descriptor == null && bindingType.HasFlag(SenderEmailAddressType.Shared))
-            {
-                descriptor = _sendItemQueue.AcquireShared();
-            }
-            if (descriptor == null)
-                return null;
-
-            var acquired = leaseStore.TryAcquire(
-                descriptor,
-                new SenderAccountKey(senderAccount.UserId, senderAccount.Id),
-                timeProvider.GetUtcNow(),
-                quotaOptions.Value.LeaseDuration,
-                out var lease
-            );
-            if (!acquired)
-            {
-                _sendItemQueue.Release(descriptor);
-                return null;
-            }
-            _activeLeases[descriptor.Id] = lease;
-
-            // 拉取发件项
-            var payload = await payloadReader.ReadAsync(
-                sendingContext.SqlContext,
-                descriptor.Id,
-                senderAccount.Id
-            );
-            if (payload == null)
-            {
-                CompleteAcquisition(descriptor, lease);
-                return null;
-            }
-
-            var sendingItem = payload.Item;
-            _templateResolver?.AddSendingItemTemplate(sendingItem.Id, sendingItem.EmailTemplateId);
-
-            var filters = sendingContext.Provider.GetServices<ISendingItemFilter>();
-            foreach (var filter in filters)
-            {
-                var invalidIds = await filter.GetInvalidSendingItemIds([sendingItem]);
-                if (!invalidIds.Contains(descriptor.Id))
-                    continue;
-
-                await sendingContext.SqlContext.SendingItems.UpdateAsync(
-                    x => x.Id == descriptor.Id,
-                    x =>
-                        x.SetProperty(y => y.Status, SendingItemStatus.Invalid)
-                            .SetProperty(y => y.SendDate, DateTime.UtcNow)
-                            .SetProperty(y => y.SendResult, "发件项过滤器判定为无效")
-                );
-                CompleteAcquisition(descriptor, lease);
-                return null;
-            }
-
-            var preparer = sendingContext.Provider.GetRequiredService<ISendItemPreparer>();
-            var preparedItem = await preparer.PrepareAsync(
-                sendingContext,
-                payload,
-                senderAccount,
-                _sendingGroup,
-                _templateResolver ?? throw new InvalidOperationException("发件组模板解析器尚未初始化"),
-                ProxyIds
-            );
-
-            return new SendItemExecution(lease, preparedItem);
-        }
-
-        /// <summary>
-        /// 判断 senderAccount 能否匹配到发件项
-        /// </summary>
-        /// <param name="senderAccount"></param>
-        /// <returns></returns>
-        public bool MatchEmailItem(SenderEmailAddress senderAccount)
-        {
-            // 特定发件箱
-            var bindingType = senderAccount.GetTypeForSendingGroup(SendingGroupId);
-            if (bindingType.HasFlag(SenderEmailAddressType.Specific))
-            {
-                var matchSpecific = _sendItemQueue.Contains(senderAccount.Id, true);
-                if (matchSpecific)
-                    return true;
-                if (_delayedItems.Values.Any(x => x.Descriptor.SenderAccountId == senderAccount.Id))
-                    return true;
-            }
-
-            // 从当前组中获取
-            if (bindingType.HasFlag(SenderEmailAddressType.Shared))
-            {
-                var matchShared = _sendItemQueue.Contains(senderAccount.Id, false);
-                if (matchShared)
-                    return true;
-                if (_delayedItems.Values.Any(x => x.Descriptor.SenderAccountId <= 0))
-                    return true;
-            }
-
-            if (_reader is { IsCompleted: false })
-                return true;
-
-            return false;
-        }
-
-        public bool MatchReadyEmailItem(SenderEmailAddress senderAccount)
-        {
-            if (
-                senderAccount
-                    .GetTypeForSendingGroup(SendingGroupId)
-                    .HasFlag(SenderEmailAddressType.Specific)
-                && _sendItemQueue.ContainsReady(senderAccount.Id, true)
-            )
-                return true;
-            if (
-                senderAccount
-                    .GetTypeForSendingGroup(SendingGroupId)
-                    .HasFlag(SenderEmailAddressType.Shared)
-                && _sendItemQueue.ContainsReady(senderAccount.Id, false)
-            )
-                return true;
-            return _reader is { IsCompleted: false };
-        }
-
-        /// <summary>
-        /// 移除指定发件箱的发件项
-        /// </summary>
-        /// <param name="senderAccountEmail"></param>
-        /// <returns></returns>
-        public void RemovePendingItems(List<long> sendingItemIds)
-        {
-            sendingItemIds.ForEach(x => _sendItemQueue.RemovePendingItem(x));
-        }
-
-        /// <summary>提交租约并从队列移除已结束的发件项。</summary>
-        public bool CompleteEmailItem(SendItemExecution execution)
-        {
-            CompleteLease(execution.Lease);
-            return _sendItemQueue.Complete(execution.Descriptor);
-        }
-
-        /// <summary>提交当前租约，并以递增后的重试次数延迟重新入队。</summary>
-        public bool ScheduleRetryEmailItem(SendItemExecution execution, DateTimeOffset retryAt)
-        {
-            CompleteLease(execution.Lease);
-            if (!_sendItemQueue.Complete(execution.Descriptor))
-                return false;
-
-            var retryDescriptor = execution.Descriptor with
-            {
-                TriedCount = execution.Descriptor.TriedCount + 1,
-            };
-            var delayed = new DelayedItem(retryDescriptor);
-            if (!_delayedItems.TryAdd(retryDescriptor.Id, delayed))
-            {
-                _sendItemQueue.Add(retryDescriptor);
-                return false;
-            }
-
-            delayed.Task = RequeueAfterDelayAsync(retryDescriptor.Id, delayed, retryAt);
-            return true;
-        }
-
-        /// <summary>撤销当前租约并原样释放回队列，不消耗重试次数。</summary>
-        public bool ReleaseEmailItem(SendItemExecution execution)
-        {
-            _activeLeases.TryRemove(execution.Descriptor.Id, out _);
-            leaseStore.TryRevoke(execution.Lease.LeaseId, timeProvider.GetUtcNow(), out _);
-            return _sendItemQueue.Release(execution.Descriptor);
-        }
-
-        /// <summary>
-        /// 关闭组任务并释放模板与发件项租约。
-        /// 所有终止路径共用此入口，避免发件组移除后仍保留模板缓存引用。
-        /// </summary>
-        public async Task CloseAsync()
-        {
-            if (Interlocked.Exchange(ref _closed, 1) != 0)
-                return;
-
-            _lifetime.Cancel();
-            if (_templateResolver != null)
-                await _templateResolver.DisposeAsync();
-            foreach (var lease in _activeLeases.Values)
-            {
-                leaseStore.TryRevoke(lease.LeaseId, timeProvider.GetUtcNow(), out _);
-            }
-            _activeLeases.Clear();
-            readerPool.Close(SendingGroupId);
-            _reader = null;
-        }
-
-        private async Task RequeueAfterDelayAsync(
-            long sendingItemId,
-            DelayedItem delayed,
-            DateTimeOffset retryAt
-        )
-        {
-            try
-            {
-                var delay = retryAt - timeProvider.GetUtcNow();
-                if (delay > TimeSpan.Zero)
-                    await Task.Delay(delay, timeProvider, _lifetime.Token);
-                if (Volatile.Read(ref _closed) != 0)
-                    return;
-
-                _sendItemQueue.Add(delayed.Descriptor);
-                await workerCoordinator.StartSendingAsync(_lifetime.Token);
-            }
-            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-            catch (Exception exception)
-            {
-                _logger.Error($"发件项 {sendingItemId} 重新入队失败", exception);
-            }
-            finally
-            {
-                _delayedItems.TryRemove(sendingItemId, out _);
-            }
-        }
-
-        private void CompleteAcquisition(SendItemDescriptor descriptor, SendLease lease)
-        {
-            CompleteLease(lease);
-            _sendItemQueue.Complete(descriptor);
-        }
-
-        private void CompleteLease(SendLease lease)
-        {
-            _activeLeases.TryRemove(lease.Item.Id, out _);
-            if (!leaseStore.TryComplete(lease.LeaseId, timeProvider.GetUtcNow(), out _))
-                _logger.Warn($"发件项 {lease.Item.Id} 的租约已过期或完成");
         }
     }
 }

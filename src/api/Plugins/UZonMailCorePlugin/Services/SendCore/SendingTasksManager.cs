@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Interfaces;
+using UzonMail.CorePlugin.Services.SendCore.Limits;
 using UzonMail.CorePlugin.Services.SendCore.Runtime;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
 using UzonMail.CorePlugin.Services.SendCore.WaitList;
@@ -14,10 +15,8 @@ using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.SendCore;
 
-public sealed class SendingTasksManager
-    : ISendingTasksManager,
-        ISendingWorkerCoordinator,
-        ISingletonService<ISendingTasksManager>,
+public sealed partial class SendingTasksManager
+    : ISendingWorkerCoordinator,
         ISingletonService<ISendingWorkerCoordinator>,
         IAsyncDisposable
 {
@@ -30,6 +29,8 @@ public sealed class SendingTasksManager
     private readonly SendingQuotaOptions _quotas;
     private readonly SenderAccountSupplyOptions _senderAccountSupply;
     private readonly TimeProvider _timeProvider;
+    private readonly SendingLimitPolicies _limitPolicies;
+    private readonly ISendRateLimiter _rateLimiter;
     private readonly FairSendingTaskSelector _taskSelector = new();
     private readonly ConcurrentDictionary<SenderAccountKey, WorkerInfo> _workers = [];
     private readonly ConcurrentDictionary<long, long> _userOrganizations = [];
@@ -47,7 +48,11 @@ public sealed class SendingTasksManager
     private long _scheduledWakeAtUtcTicks;
     private int _isRefillingSenderAccounts;
     private int _refillStartOffset;
+    private int _limitStateDirty;
+    private int _quotaStateDirty = 1;
+    private int _disposed;
     private readonly Task _dispatcher;
+    private Task _refillTask = Task.CompletedTask;
 
     public SendingTasksManager(
         IServiceProvider provider,
@@ -55,7 +60,9 @@ public sealed class SendingTasksManager
         UserGroupTasksPools userGroupTasksPools,
         IOptions<SendingQuotaOptions> quotas,
         IOptions<SenderAccountSupplyOptions> senderAccountSupply,
-        TimeProvider timeProvider
+        TimeProvider timeProvider,
+        SendingLimitPolicies limitPolicies,
+        ISendRateLimiter rateLimiter
     )
     {
         _provider = provider;
@@ -64,6 +71,9 @@ public sealed class SendingTasksManager
         _quotas = quotas.Value;
         _senderAccountSupply = senderAccountSupply.Value;
         _timeProvider = timeProvider;
+        _limitPolicies = limitPolicies;
+        _rateLimiter = rateLimiter;
+        _limitPolicies.Changed += OnLimitPolicyChanged;
         _quotas.Validate();
         _senderAccountSupply.Validate();
         _dispatcher = DispatchLoopAsync(_shutdown.Token);
@@ -74,6 +84,7 @@ public sealed class SendingTasksManager
     public void RegisterTenant(long userId, long organizationId)
     {
         _userOrganizations[userId] = organizationId;
+        Interlocked.Exchange(ref _quotaStateDirty, 1);
     }
 
     public Task StartSendingAsync(CancellationToken cancellationToken = default)
@@ -90,7 +101,17 @@ public sealed class SendingTasksManager
             while (await _wakeUps.Reader.WaitToReadAsync(cancellationToken))
             {
                 while (_wakeUps.Reader.TryRead(out _)) { }
-                DispatchAvailableWorkers(cancellationToken);
+                try
+                {
+                    await DispatchAvailableWorkers(cancellationToken);
+                }
+                catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _logger.Error("发件调度失败，将重新调度", exception);
+                    Interlocked.Exchange(ref _quotaStateDirty, 1);
+                    await Task.Delay(TimeSpan.FromSeconds(2), _timeProvider, cancellationToken);
+                    _wakeUps.Writer.TryWrite(true);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -98,123 +119,6 @@ public sealed class SendingTasksManager
         {
             _logger.Error("发件调度器异常退出", exception);
         }
-    }
-
-    private void DispatchAvailableWorkers(CancellationToken cancellationToken)
-    {
-        var workerSnapshot = _workers.ToArray();
-        var maxSelections = _quotas.SystemHardLimit - workerSnapshot.Length;
-        if (maxSelections <= 0)
-            return;
-
-        var activeKeys = workerSnapshot.Select(pair => pair.Key).ToHashSet();
-        var senderAccountSnapshot = _senderAccountsManager.Values;
-        var organizations = new Dictionary<long, long>();
-        var availableSenderAccounts = new Dictionary<SenderAccountKey, SenderEmailAddress>(
-            senderAccountSnapshot.Count
-        );
-        var candidates = new List<SendingTaskCandidate>(senderAccountSnapshot.Count);
-        var utcNow = _timeProvider.GetUtcNow();
-        DateTimeOffset? earliestCooldownEnd = null;
-        foreach (var senderAccount in senderAccountSnapshot)
-        {
-            var key = new SenderAccountKey(senderAccount.UserId, senderAccount.Id);
-            if (senderAccount.ShouldDispose || activeKeys.Contains(key))
-                continue;
-
-            if (!senderAccount.IsEligible(utcNow))
-            {
-                if (
-                    senderAccount.IsWorking
-                    && senderAccount.NextEligibleUtc > utcNow
-                    && (
-                        earliestCooldownEnd == null
-                        || senderAccount.NextEligibleUtc < earliestCooldownEnd
-                    )
-                )
-                    earliestCooldownEnd = senderAccount.NextEligibleUtc;
-                continue;
-            }
-
-            if (
-                !_userGroupTasksPools.TryGetValue(senderAccount.UserId, out var userTasksPool)
-                || !userTasksPool.MatchReadyEmailItem(senderAccount)
-            )
-                continue;
-
-            if (!organizations.TryGetValue(senderAccount.UserId, out var organizationId))
-            {
-                organizationId = GetOrganizationId(senderAccount.UserId);
-                organizations.Add(senderAccount.UserId, organizationId);
-            }
-
-            availableSenderAccounts.Add(key, senderAccount);
-            candidates.Add(
-                new SendingTaskCandidate(
-                    key,
-                    organizationId,
-                    senderAccount.UserId,
-                    senderAccount.CreateDate
-                )
-            );
-        }
-
-        var readyLowWatermark =
-            _quotas.SystemHardLimit * _senderAccountSupply.ReadyLowWatermarkMultiplier;
-        if (candidates.Count < readyLowWatermark)
-            StartSenderAccountRefill(cancellationToken);
-
-        var snapshot = new SendingDispatchSnapshot(
-            candidates,
-            workerSnapshot
-                .Select(pair => new SendingWorkerAllocation(
-                    pair.Value.OrganizationId,
-                    pair.Value.UserId
-                ))
-                .ToArray(),
-            maxSelections,
-            _quotas.OrganizationFairShare,
-            _quotas.UserFairShare
-        );
-        var selectionCycle = _taskSelector.CreateCycle(snapshot);
-
-        while (selectionCycle.TryReserveNext(out var selected))
-        {
-            if (
-                !availableSenderAccounts.TryGetValue(selected.Key, out var candidate)
-                || !candidate.TryMarkTaskRunning()
-            )
-            {
-                selectionCycle.Reject(selected.Key);
-                return;
-            }
-
-            var startGate = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            );
-            var task = RunWorkerAsync(selected.Key, candidate, startGate.Task, cancellationToken);
-            var worker = new WorkerInfo(selected.OrganizationId, selected.UserId, task);
-            if (_workers.TryAdd(selected.Key, worker))
-            {
-                try
-                {
-                    selectionCycle.Commit(selected.Key);
-                }
-                finally
-                {
-                    startGate.SetResult(true);
-                }
-                continue;
-            }
-
-            candidate.MarkTaskStopped();
-            selectionCycle.Reject(selected.Key);
-            startGate.SetResult(false);
-            return;
-        }
-
-        if (earliestCooldownEnd.HasValue)
-            ScheduleWake(earliestCooldownEnd.Value, cancellationToken);
     }
 
     private async Task RunWorkerAsync(
@@ -236,6 +140,7 @@ public sealed class SendingTasksManager
                 .ServiceProvider.GetRequiredService<Contexts.SendingContext>()
                 .SetSenderAccount(senderAccount);
             var pipeline = scope.ServiceProvider.GetRequiredService<ISendingPipeline>();
+            sendingContext.CancellationToken = cancellationToken;
             await pipeline.Handle(sendingContext);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -253,6 +158,9 @@ public sealed class SendingTasksManager
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        _limitPolicies.Changed -= OnLimitPolicyChanged;
         _wakeUps.Writer.TryComplete();
         await _shutdown.CancelAsync();
         lock (_scheduledWakeLock)
@@ -264,10 +172,27 @@ public sealed class SendingTasksManager
         try
         {
             await _dispatcher;
+            await _refillTask;
             await Task.WhenAll(_workers.Values.Select(x => x.Task));
         }
         catch (OperationCanceledException) { }
         _shutdown.Dispose();
+    }
+
+    private void OnLimitPolicyChanged()
+    {
+        Interlocked.Exchange(ref _limitStateDirty, 1);
+        Interlocked.Exchange(ref _quotaStateDirty, 1);
+        _wakeUps.Writer.TryWrite(true);
+    }
+
+    private void ResetLimitBlocks()
+    {
+        foreach (var sender in _senderAccountsManager.Values)
+        {
+            sender.SetRateBlockedUntil(DateTimeOffset.MinValue, string.Empty);
+            sender.ClearQuotaBlock();
+        }
     }
 
     private long GetOrganizationId(long userId) =>
@@ -277,11 +202,12 @@ public sealed class SendingTasksManager
     {
         if (Interlocked.CompareExchange(ref _isRefillingSenderAccounts, 1, 0) != 0)
             return;
-        _ = RefillSenderAccountsAsync(cancellationToken);
+        _refillTask = RefillSenderAccountsAsync(cancellationToken);
     }
 
     private async Task RefillSenderAccountsAsync(CancellationToken cancellationToken)
     {
+        var addedAny = false;
         try
         {
             var readyTarget = _quotas.SystemHardLimit * _senderAccountSupply.ReadyTargetMultiplier;
@@ -290,64 +216,79 @@ public sealed class SendingTasksManager
                 && GetReadyCandidateCount(_timeProvider.GetUtcNow()) < readyTarget
             )
             {
-                var addedInRound = 0;
-                await using var scope = _provider.CreateAsyncScope();
-                var sendingContext =
-                    scope.ServiceProvider.GetRequiredService<Contexts.SendingContext>();
-                var groupTasks = _userGroupTasksPools
-                    .Values.SelectMany(userPool => userPool.GetTasks())
-                    .OrderBy(groupTask => groupTask.UserId)
-                    .ThenBy(groupTask => groupTask.SendingGroupId)
-                    .ToList();
-                if (groupTasks.Count == 0)
-                    break;
-
-                var startOffset =
-                    (uint)Interlocked.Increment(ref _refillStartOffset) % (uint)groupTasks.Count;
-                var readyShortage = Math.Max(
-                    1,
-                    readyTarget - GetReadyCandidateCount(_timeProvider.GetUtcNow())
+                var addedInRound = await RefillSenderAccountRoundAsync(
+                    readyTarget,
+                    cancellationToken
                 );
-                var fairBatchSize = Math.Max(
-                    1,
-                    Math.Min(
-                        _senderAccountSupply.CatalogPageSize,
-                        (readyShortage + groupTasks.Count - 1) / groupTasks.Count
-                    )
-                );
-                for (var offset = 0; offset < groupTasks.Count; offset++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var groupTask = groupTasks[
-                        (int)((startOffset + (uint)offset) % (uint)groupTasks.Count)
-                    ];
-                    var remainingCapacity =
-                        _senderAccountSupply.MaxTrackedSenderAccounts
-                        - _senderAccountsManager.Count;
-                    if (remainingCapacity <= 0)
-                        break;
-                    addedInRound += await groupTask.LoadNextSharedSenderAccountPage(
-                        sendingContext,
-                        Math.Min(remainingCapacity, fairBatchSize)
-                    );
-                    if (GetReadyCandidateCount(_timeProvider.GetUtcNow()) >= readyTarget)
-                        break;
-                }
-
                 if (addedInRound == 0)
                     break;
+                addedAny = true;
+                Interlocked.Exchange(ref _quotaStateDirty, 1);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception exception)
         {
             _logger.Error("补充发件箱目录失败", exception);
+            await Task.Delay(TimeSpan.FromSeconds(2), _timeProvider, cancellationToken);
+            _wakeUps.Writer.TryWrite(true);
         }
         finally
         {
             Interlocked.Exchange(ref _isRefillingSenderAccounts, 0);
-            _wakeUps.Writer.TryWrite(true);
+            if (addedAny)
+                _wakeUps.Writer.TryWrite(true);
         }
+    }
+
+    private async Task<int> RefillSenderAccountRoundAsync(
+        int readyTarget,
+        CancellationToken cancellationToken
+    )
+    {
+        var addedInRound = 0;
+        await using var scope = _provider.CreateAsyncScope();
+        var sendingContext = scope.ServiceProvider.GetRequiredService<Contexts.SendingContext>();
+        var groupTasks = _userGroupTasksPools
+            .Values.SelectMany(userPool => userPool.GetTasks())
+            .OrderBy(groupTask => groupTask.UserId)
+            .ThenBy(groupTask => groupTask.SendingGroupId)
+            .ToList();
+        if (groupTasks.Count == 0)
+            return 0;
+
+        var startOffset =
+            (uint)Interlocked.Increment(ref _refillStartOffset) % (uint)groupTasks.Count;
+        var readyShortage = Math.Max(
+            1,
+            readyTarget - GetReadyCandidateCount(_timeProvider.GetUtcNow())
+        );
+        var fairBatchSize = Math.Max(
+            1,
+            Math.Min(
+                _senderAccountSupply.CatalogPageSize,
+                (readyShortage + groupTasks.Count - 1) / groupTasks.Count
+            )
+        );
+        for (var offset = 0; offset < groupTasks.Count; offset++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var groupTask = groupTasks[
+                (int)((startOffset + (uint)offset) % (uint)groupTasks.Count)
+            ];
+            var remainingCapacity =
+                _senderAccountSupply.MaxTrackedSenderAccounts - _senderAccountsManager.Count;
+            if (remainingCapacity <= 0)
+                break;
+            addedInRound += await groupTask.LoadNextSharedSenderAccountPage(
+                sendingContext,
+                Math.Min(remainingCapacity, fairBatchSize)
+            );
+            if (GetReadyCandidateCount(_timeProvider.GetUtcNow()) >= readyTarget)
+                break;
+        }
+
+        return addedInRound;
     }
 
     private int GetReadyCandidateCount(DateTimeOffset utcNow)
@@ -397,6 +338,12 @@ public sealed class SendingTasksManager
             _wakeUps.Writer.TryWrite(true);
         }
         catch (OperationCanceledException) when (scheduledWake.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            _logger.Error("发件唤醒失败", exception);
+            Interlocked.Exchange(ref _quotaStateDirty, 1);
+            _wakeUps.Writer.TryWrite(true);
+        }
         finally
         {
             lock (_scheduledWakeLock)

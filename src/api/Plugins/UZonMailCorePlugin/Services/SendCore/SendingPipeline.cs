@@ -21,8 +21,7 @@ namespace UzonMail.CorePlugin.Services.SendCore
             typeof(GroupTaskUpdateHandler),
             typeof(SenderAccountsUpdateHandler),
             typeof(SenderAccountRetirementHandler),
-            typeof(SmtpClientDisposer),
-            typeof(SenderAccountSendingThrottleHandler)
+            typeof(SmtpClientDisposer)
         ];
 
         /// <summary>
@@ -57,12 +56,22 @@ namespace UzonMail.CorePlugin.Services.SendCore
                 return;
             }
 
-            foreach (var handler in chainHandlers)
+            try
             {
-                var result = await handler.Execute(context);
-                context.HandleResults.Add(result);
-                if (result.ChainStatus is ChainStatus.BreakChain or ChainStatus.ShouldExitTask)
-                    break;
+                foreach (var handler in chainHandlers)
+                {
+                    var result = await handler.Execute(context);
+                    context.HandleResults.Add(result);
+                    if (result.ChainStatus is ChainStatus.BreakChain or ChainStatus.ShouldExitTask)
+                        break;
+                }
+            }
+            finally
+            {
+                if (context.Submission != null && context.CurrentAttempt is { } submitted)
+                    context.GroupTask?.CompleteEmailItem(submitted);
+                else if (context.AcquiredLease is { } lease)
+                    context.GroupTask?.ReleaseUnfinished(lease);
             }
         }
     }

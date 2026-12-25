@@ -22,7 +22,16 @@ export interface ISendingItemAttachment {
   size: number
 }
 
+export interface IRecipientDelivery {
+  email: string
+  role: string
+  status: string
+  reason?: string
+  attemptId?: string
+}
+
 export interface ISendingItemDetail {
+  deliveryResults?: IRecipientDelivery[]
   id: number
   subject: string
   senderEmail: string
@@ -82,6 +91,9 @@ export enum SendingItemStatus {
   /// 已取消订阅
   /// </summary>
   Unsubscribed,
+  AwaitingConfirmation,
+  PartialSuccess,
+  Simulated,
 }
 
 /**
@@ -128,4 +140,8 @@ export function getSendingItemBody (sendingItemId: number) {
 /** 获取当前用户拥有的完整发件内容。 */
 export function getSendingItemDetail(sendingItemId: number) {
   return httpClient.get<ISendingItemDetail>(`/sending-item/${sendingItemId}/detail`)
+}
+
+export function resolveDelivery(id: number, attemptId: string, addresses: string[], action: string) {
+  return httpClient.post<boolean>(`/email-sending/sending-items/${id}/resolve`, { data: { attemptId, addresses, action } })
 }

@@ -9,6 +9,8 @@ public enum SendAttemptDisposition
     Failed,
     Retry,
     Release,
+    Deferred,
+    AwaitingConfirmation,
 }
 
 /// <summary>
@@ -17,7 +19,8 @@ public enum SendAttemptDisposition
 public sealed record SendAttemptDecision(
     SendAttemptDisposition Disposition,
     string Message,
-    string? ReceiptId = null
+    string? ReceiptId = null,
+    DateTimeOffset? RetryAtUtc = null
 )
 {
     public bool IsTerminal =>
@@ -39,6 +42,14 @@ public static class SendAttemptDecisionPolicy
         SenderAccountRetirementResult? senderAccountRetirement
     )
     {
+        if (transportResult.IsUncertain)
+            return new(SendAttemptDisposition.AwaitingConfirmation, transportResult.Message);
+        if (transportResult.FailureKind == SendFailureKind.RateLimited)
+            return new(
+                SendAttemptDisposition.Deferred,
+                transportResult.Message,
+                RetryAtUtc: transportResult.RetryAtUtc
+            );
         if (transportResult.IsSuccess)
         {
             return new SendAttemptDecision(
@@ -51,13 +62,7 @@ public static class SendAttemptDecisionPolicy
         if (transportResult.FailureKind == SendFailureKind.Cancelled)
             return new SendAttemptDecision(SendAttemptDisposition.Release, transportResult.Message);
 
-        var isPermanentItemFailure =
-            transportResult.FailureKind
-                is SendFailureKind.HardBounce
-                    or SendFailureKind.RecipientPermanent
-                    or SendFailureKind.MessagePermanent
-                    or SendFailureKind.LocalData;
-        if (isPermanentItemFailure)
+        if (IsPermanentItemFailure(transportResult.FailureKind))
             return new SendAttemptDecision(SendAttemptDisposition.Failed, transportResult.Message);
 
         if (transportResult.FailureKind == SendFailureKind.SenderAccountPermanent)
@@ -82,4 +87,11 @@ public static class SendAttemptDecisionPolicy
 
         return new SendAttemptDecision(SendAttemptDisposition.Retry, transportResult.Message);
     }
+
+    private static bool IsPermanentItemFailure(SendFailureKind kind) =>
+        kind
+            is SendFailureKind.HardBounce
+                or SendFailureKind.RecipientPermanent
+                or SendFailureKind.MessagePermanent
+                or SendFailureKind.LocalData;
 }

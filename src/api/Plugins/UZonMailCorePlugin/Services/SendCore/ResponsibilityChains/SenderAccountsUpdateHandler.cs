@@ -1,9 +1,10 @@
 using log4net;
 using Microsoft.EntityFrameworkCore;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
+using UzonMail.CorePlugin.Services.SendCore.Domain;
+using UzonMail.CorePlugin.Services.SendCore.Limits;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
 using UzonMail.CorePlugin.Services.SendCore.WaitList;
-using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Services.Settings.Model;
 using UzonMail.DB.Extensions;
 using UzonMail.DB.SQL;
@@ -14,7 +15,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains
     public class SenderAccountsUpdateHandler(
         UserGroupTasksPools userGroupTasksPools,
         SenderAccountsManager senderAccountManager,
-        AppSettingsManager settingsService
+        SendingLimitPolicies limitPolicies
     ) : AbstractSendingHandler
     {
         private static readonly ILog _logger = LogManager.GetLogger(
@@ -50,63 +51,22 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains
                 return HandlerResult.Skiped();
             }
 
-            // 增加发件数量
             if (context.SendAttemptDecision is { IsTerminal: true })
-            {
-                // 判断是否达到了最大的发件数限制
-                senderAccount.IncreaseSentCount();
-                await context.SqlContext.SenderAccounts.UpdateAsync(
-                    x => x.Id == senderAccount.Id,
-                    x =>
-                        x.SetProperty(y => y.SentTotalToday, senderAccount.SentTotalToday)
-                            .SetProperty(y => y.SentCountDateUtc, senderAccount.SentCountDateUtc)
-                );
-
-                // 从发件箱中移除特定发件项
                 senderAccount.RemoveSepecificSendingItem(
                     currentAttempt.Descriptor.SendingGroupId,
                     currentAttempt.Descriptor.Id
                 );
-            }
 
             // 检查发件箱发件数量是否超限
             // 若超限，则标记为需要释放
             if (await CheckSenderAccountSentCountLimit(context.SqlContext, senderAccount))
             {
-                var utcNow = DateTimeOffset.UtcNow;
-                foreach (var sendingGroupId in senderAccount.GetSendingGroupIds())
-                {
-                    if (
-                        !senderAccountManager.AreAllSenderAccountsQuotaBlocked(
-                            sendingGroupId,
-                            utcNow
-                        )
-                    )
-                        continue;
-                    var hasPendingItems = await context.SqlContext.SendingItems.AnyAsync(item =>
-                        item.SendingGroupId == sendingGroupId
-                        && (
-                            item.Status == SendingItemStatus.Pending
-                            || item.Status == SendingItemStatus.Sending
-                        )
-                    );
-                    if (!hasPendingItems)
-                        continue;
-                    await context.SqlContext.SendingGroups.UpdateAsync(
-                        group => group.Id == sendingGroupId,
-                        setters =>
-                            setters
-                                .SetProperty(
-                                    group => group.Status,
-                                    SendingGroupStatus.WaitingForQuotaReset
-                                )
-                                .SetProperty(group => group.StatusReason, "所有可用发件箱均达到当日发送额度")
-                                .SetProperty(
-                                    group => group.ResumeAtUtc,
-                                    senderAccount.QuotaBlockedUntilUtc.UtcDateTime
-                                )
-                    );
-                }
+                await SendingQuotaStatus.SynchronizeAsync(
+                    context.SqlContext,
+                    senderAccountManager,
+                    senderAccount.GetSendingGroupIds(),
+                    DateTimeOffset.UtcNow
+                );
             }
 
             return HandlerResult.Success();
@@ -132,29 +92,10 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains
             SenderEmailAddress senderAccount
         )
         {
-            var orgSetting = await settingsService.GetSetting<SendingSetting>(
-                sqlContext,
-                senderAccount.UserId
-            );
-
-            // 本身有限制时，若已经达到发送上限，则不再发送
-            var overflowLimit = false;
-            if (senderAccount.MaxSendCountPerDay > 0)
-            {
-                if (senderAccount.SentTotalToday >= senderAccount.MaxSendCountPerDay)
-                {
-                    overflowLimit = true;
-                }
-            }
-            // 本身没限制，使用系统的限制
-            else if (
-                orgSetting.MaxSendCountPerEmailDay > 0
-                && senderAccount.SentTotalToday >= orgSetting.MaxSendCountPerEmailDay
-            )
-            {
-                overflowLimit = true;
-            }
-
+            var policy = await limitPolicies.ReadAsync(sqlContext, senderAccount.UserId);
+            var overflowLimit =
+                SendRateAdmission.CheckDailyQuota(policy, senderAccount, DateTimeOffset.UtcNow)
+                    is not null;
             if (overflowLimit)
             {
                 var message =

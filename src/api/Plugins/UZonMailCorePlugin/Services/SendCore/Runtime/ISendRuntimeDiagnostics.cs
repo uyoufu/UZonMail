@@ -14,7 +14,9 @@ public sealed record SendRuntimeGroupSnapshot(
 public sealed record SendRuntimeSenderAccountSnapshot(
     SenderAccountKey Key,
     int ActiveLeaseCount,
-    bool IsDraining
+    bool IsDraining,
+    DateTimeOffset? NextEligibleUtc = null,
+    string? LimitReason = null
 );
 
 public sealed record SendRuntimeSnapshot(
