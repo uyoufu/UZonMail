@@ -56,15 +56,22 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
                     .OrderBy(x => x.Order)
                     .ToList();
 
-                var settingManager = serviceProvider.GetRequiredService<AppSettingsManager>();
-                var sendingSetting = await settingManager.GetSetting<SendingSetting>(
-                    sqlContext,
-                    userId
-                );
-
                 foreach (var proxy in proxies.OrderByDescending(x => x.Priority))
                 {
                     var proxyKey = GetProxyKey(proxy);
+                    if (
+                        _proxyHandlers.TryGetValue(proxyKey, out var old)
+                        && (
+                            old is ProxyHandler endpoint
+                                ? endpoint.ProxyInfo.Url != proxy.Url
+                                : old is ProxyHandlersCluster cluster
+                                    && cluster.ConfigurationUrl != proxy.Url
+                        )
+                    )
+                    {
+                        if (_proxyHandlers.TryRemove(proxyKey, out var removed))
+                            removed.DisposeHandler();
+                    }
                     if (!_proxyHandlers.TryGetValue(proxyKey, out var existOne))
                     {
                         var newHandler = await CreateProxyHandler(
@@ -75,11 +82,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
                         if (newHandler == null)
                             continue;
 
-                        newHandler.Update(
-                            proxy,
-                            maxUsedCountPerDomain: sendingSetting.ChangeIpAfterEmailCount,
-                            userId: userId
-                        );
+                        newHandler.Update(proxy, userId: userId);
 
                         if (!_proxyHandlers.TryAdd(newHandler.Id, newHandler))
                         {
@@ -91,11 +94,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
                     }
                     else
                     {
-                        existOne.Update(
-                            proxy,
-                            maxUsedCountPerDomain: sendingSetting.ChangeIpAfterEmailCount,
-                            userId: userId
-                        );
+                        existOne.Update(proxy, userId: userId);
                     }
 
                     if (existOne is IProxyHealthCheckable healthCheckable)
@@ -137,7 +136,11 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
             return await matches[0].CreateProxy(serviceProvider, proxy);
         }
 
-        public IProxyHandler? RandomProxyHandler(string matchStr, List<long>? ranges = null)
+        public IProxyHandler? RandomProxyHandler(
+            string matchStr,
+            List<long>? ranges = null,
+            string? previousEgress = null
+        )
         {
             Touch();
 
@@ -154,6 +157,10 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies
             var rangedProxies = enabledProxies
                 .Where(x => x.IsEnable())
                 .Where(x => x.IsMatch(matchStr))
+                .Where(x =>
+                    x is not ProxyHandler endpoint
+                    || Networking.NetworkRoute.NormalizeEgress(endpoint.Host) != previousEgress
+                )
                 .OrderByDescending(x => x.Priority)
                 .ToList();
 

@@ -69,6 +69,9 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
         /// 是否可用
         /// </summary>
         public bool IsEnable => proxyHandler.IsEnable();
+
+        /// <summary>登记已放行的实际传输尝试，选择或等待出口不会消耗使用次数。</summary>
+        public void RecordUsage(string email) => proxyHandler.RecordUsage(email);
         #endregion
     }
 }

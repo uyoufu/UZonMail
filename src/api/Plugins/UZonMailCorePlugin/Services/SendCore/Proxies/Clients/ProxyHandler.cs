@@ -155,7 +155,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
                 _isHealthy = false;
                 _healthCheckCount--;
                 _logger.Warn($"代理 {Id} 健康检测异常");
-                _logger.Warn(ex);
+                _logger.Warn(ex.GetType().Name);
                 return false;
             }
             finally
@@ -164,7 +164,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             }
         }
 
-        protected virtual void RecordUsage(string email)
+        /// <summary>登记已放行的传输尝试，等待或仅选择出口时不调用。</summary>
+        public virtual void RecordUsage(string email)
         {
             var domain = GetEmailDomain(email);
             _usageCounter.AddOrUpdate(domain, 1, (_, count) => count + 1);
@@ -178,7 +179,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             if (string.IsNullOrEmpty(Username))
                 return $"{Schema}://{Host}:{Port}";
 
-            return $"{Schema}://{Username}:{Password}@{Host}:{Port}";
+            return $"{Schema}://{Host}:{Port}";
         }
 
         public virtual bool IsMatch(string email)
@@ -189,7 +190,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             if (!IsRegexMatch(email, ProxyInfo.MatchRegex))
                 return false;
 
-            if (_maxUsedCountPerDomain < 0)
+            if (_maxUsedCountPerDomain <= 0)
                 return true;
 
             var domain = GetEmailDomain(email);
@@ -213,14 +214,19 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             if (endpoint == null)
                 return null;
 
-            RecordUsage(email);
-
             lock (_clientLock)
             {
                 _proxyClientAdapter ??= ProxyClientFactory.Create(this, endpoint, _logger);
                 return _proxyClientAdapter;
             }
         }
+
+        public virtual async Task<ProxyClientSelection> SelectProxyClientAsync(
+            IServiceProvider serviceProvider,
+            string email,
+            long userId,
+            CancellationToken cancellationToken = default
+        ) => new(await GetProxyClientAsync(serviceProvider, email));
 
         public virtual void Update(
             Proxy proxy,
@@ -312,7 +318,12 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
 
             try
             {
-                return Regex.IsMatch(email, matchRegex);
+                return Regex.IsMatch(
+                    email,
+                    matchRegex,
+                    RegexOptions.None,
+                    TimeSpan.FromMilliseconds(100)
+                );
             }
             catch
             {
@@ -323,7 +334,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
         private static string GetEmailDomain(string email)
         {
             var index = email.LastIndexOf('@');
-            return index >= 0 && index < email.Length - 1 ? email[(index + 1)..] : email;
+            var domain = index >= 0 && index < email.Length - 1 ? email[(index + 1)..] : email;
+            return domain.Trim().TrimEnd('.').ToLowerInvariant();
         }
     }
 }

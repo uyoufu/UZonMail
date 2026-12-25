@@ -1,8 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using log4net;
+using UzonMail.CorePlugin.Services.SendCore.Limits;
+using UzonMail.CorePlugin.Services.SendCore.Networking;
 using UzonMail.CorePlugin.Services.SendCore.Proxies.ProxyTesters;
-using UzonMail.CorePlugin.Services.SendCore.Sender;
 using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.CorePlugin.Services.Settings.Model;
 using UzonMail.DB.SQL;
@@ -13,84 +14,124 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
     /// <summary>
     /// 动态代理池基类。
     /// </summary>
-    public abstract class ProxyHandlersCluster : ProxyHandler
+    public abstract class ProxyHandlersCluster : IProxyHandler, IProxyResourceCleaner
     {
         private static readonly ILog _logger = LogManager.GetLogger(typeof(ProxyHandlersCluster));
         private readonly ConcurrentDictionary<string, ProxyHandler> _handlers = [];
         private readonly SemaphoreSlim _refreshLock = new(1, 1);
         private readonly int _minimumCount = 1;
-        private volatile bool _isHealthless;
+        private DateTime _retryAtUtc;
+        public string Id => ProxyInfo.Id > 0 ? ProxyInfo.Id.ToString() : ProxyInfo.ObjectId;
+        public bool IsDynamic => true;
+        internal string ConfigurationUrl => ProxyInfo.Url;
+        public int Priority => ProxyInfo.Priority;
+        public long UserId { get; private set; }
+        protected Proxy ProxyInfo { get; private set; } = null!;
         private volatile bool _disposed;
 
         protected abstract Task<List<ProxyHandler>> GetProxyHandlersAsync(
-            IServiceProvider serviceProvider
+            IServiceProvider serviceProvider,
+            CancellationToken cancellationToken
         );
 
-        public override async Task<ProxyClientAdapter?> GetProxyClientAsync(
-            IServiceProvider scopeServiceProvider,
+        public async Task<ProxyClientAdapter?> GetProxyClientAsync(
+            IServiceProvider serviceProvider,
             string email
+        ) => (await SelectProxyClientAsync(serviceProvider, email, UserId)).Client;
+
+        public async Task<ProxyClientSelection> SelectProxyClientAsync(
+            IServiceProvider serviceProvider,
+            string email,
+            long userId,
+            CancellationToken cancellationToken = default,
+            string? previousEgress = null
         )
         {
             if (_disposed)
-                return null;
-
+                return new(null);
             CleanupExpiredResources();
-
             if (_handlers.Count < _minimumCount)
-                await UpdateProxyHandlers(scopeServiceProvider);
-
-            var matchedHandler = await SelectMatchedHandler(scopeServiceProvider, email);
-            if (matchedHandler == null)
-            {
-                await UpdateProxyHandlers(scopeServiceProvider);
-                matchedHandler = await SelectMatchedHandler(scopeServiceProvider, email);
-            }
-
-            if (matchedHandler == null)
-            {
-                _logger.Warn($"没有可用的代理客户端匹配 {email}");
-                return null;
-            }
-
-            return await matchedHandler.GetProxyClientAsync(scopeServiceProvider, email);
+                await UpdateProxyHandlers(serviceProvider, cancellationToken);
+            var selected = await SelectMatchedHandler(
+                serviceProvider,
+                email,
+                userId,
+                cancellationToken,
+                previousEgress
+            );
+            if (selected.Handler is null)
+                return new(null, selected.RetryAtUtc);
+            return new(await selected.Handler.GetProxyClientAsync(serviceProvider, email));
         }
 
-        private async Task<ProxyHandler?> SelectMatchedHandler(
-            IServiceProvider scopeServiceProvider,
-            string email
+        private async Task<(
+            ProxyHandler? Handler,
+            DateTimeOffset? RetryAtUtc
+        )> SelectMatchedHandler(
+            IServiceProvider services,
+            string email,
+            long userId,
+            CancellationToken cancellationToken,
+            string? previousEgress
         )
         {
             if (_handlers.IsEmpty)
-                return null;
-
-            var domain = GetEmailDomain(email);
-            var ipRateLimiter = scopeServiceProvider.GetRequiredService<IPRateLimiter>();
-            var settingsManager = scopeServiceProvider.GetRequiredService<AppSettingsManager>();
-            var sqlContext = scopeServiceProvider.GetRequiredService<SqlContext>();
-            var sendingSetting = await settingsManager.GetSetting<SendingSetting>(
-                sqlContext,
-                UserId
-            );
-
-            return _handlers
-                .Values.Where(x => x.IsMatch(email) && x.IsEnable())
-                .FirstOrDefault(x =>
-                    !ipRateLimiter.IsLimited(domain, x.Host, sendingSetting.MaxCountPerIPDomainHour)
+                return (null, null);
+            var limiter = services.GetRequiredService<ISendRateLimiter>();
+            var policy = await services
+                .GetRequiredService<SendingLimitPolicies>()
+                .ReadAsync(services.GetRequiredService<SqlContext>(), userId, cancellationToken);
+            DateTimeOffset? earliest = null;
+            foreach (
+                var handler in _handlers
+                    .Values.Where(handler => handler.IsMatch(email) && handler.IsEnable())
+                    .OrderBy(handler =>
+                        NetworkRoute.NormalizeEgress(handler.Host) == previousEgress
+                    )
+                    .ThenByDescending(handler => handler.Priority)
+            )
+            {
+                var decision = limiter.PeekRoute(
+                    policy,
+                    email,
+                    NetworkRoute.NormalizeEgress(handler.Host)
                 );
+                if (decision.IsAllowed)
+                    return (handler, null);
+                if (earliest is null || decision.RetryAtUtc < earliest)
+                    earliest = decision.RetryAtUtc;
+            }
+            return (null, earliest);
         }
 
-        private async Task UpdateProxyHandlers(IServiceProvider serviceProvider)
+        private async Task UpdateProxyHandlers(
+            IServiceProvider serviceProvider,
+            CancellationToken cancellationToken
+        )
         {
-            await _refreshLock.WaitAsync();
+            await _refreshLock.WaitAsync(cancellationToken);
             try
             {
-                if (_disposed)
+                if (_disposed || !_handlers.IsEmpty || DateTime.UtcNow < _retryAtUtc)
                     return;
 
-                var handlers = await GetProxyHandlersAsync(serviceProvider);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken
+                );
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                var handlers = await GetProxyHandlersAsync(serviceProvider, timeout.Token);
+                await Parallel.ForEachAsync(
+                    handlers,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = 4,
+                        CancellationToken = timeout.Token
+                    },
+                    async (handler, _) => await handler.HealthCheck()
+                );
                 foreach (var handler in handlers)
                 {
-                    if (!await handler.HealthCheck())
+                    if (_disposed || !handler.IsEnable())
                     {
                         handler.DisposeHandler();
                         continue;
@@ -112,13 +153,13 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
                 if (_handlers.IsEmpty)
                     MarkHealthless();
                 else
-                    _isHealthless = false;
+                    _retryAtUtc = default;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 MarkHealthless();
                 _logger.Warn($"动态代理 {Id} 更新失败");
-                _logger.Warn(ex);
+                _logger.Warn(ex.GetType().Name);
             }
             finally
             {
@@ -126,7 +167,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             }
         }
 
-        public override bool IsMatch(string email)
+        public bool IsMatch(string email)
         {
             if (ProxyInfo == null)
                 return false;
@@ -136,7 +177,12 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
 
             try
             {
-                return Regex.IsMatch(email, ProxyInfo.MatchRegex);
+                return Regex.IsMatch(
+                    email,
+                    ProxyInfo.MatchRegex,
+                    RegexOptions.None,
+                    TimeSpan.FromMilliseconds(100)
+                );
             }
             catch
             {
@@ -144,12 +190,12 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             }
         }
 
-        public override bool IsEnable()
+        public bool IsEnable()
         {
-            return !_disposed && !_isHealthless && ProxyInfo?.IsActive != false;
+            return !_disposed && ProxyInfo?.IsActive == true;
         }
 
-        public override void Update(
+        public void Update(
             Proxy proxy,
             ProxyZoneType proxyZoneType = ProxyZoneType.Default,
             int expireSeconds = int.MaxValue,
@@ -162,38 +208,28 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
                 UserId = userId;
 
             _disposed = false;
-            _isHealthless = false;
+            _retryAtUtc = default;
         }
 
-        public override void MarkHealthless()
+        public void MarkHealthless()
         {
-            _isHealthless = true;
+            _retryAtUtc = DateTime.UtcNow.AddSeconds(5);
         }
 
-        public override bool ShouldHealthCheck => false;
-
-        public override Task<bool> HealthCheck()
-        {
-            return Task.FromResult(IsEnable());
-        }
-
-        protected override void AutoHealthCheck()
-        {
-            // 动态代理池按需刷新，不参与集中健康检测。
-        }
-
-        public override void CleanupExpiredResources()
+        public void CleanupExpiredResources()
         {
             foreach (
                 var handler in _handlers.Values.Where(x => !x.IsEnable() || x.IsExpired).ToList()
             )
             {
-                if (_handlers.TryRemove(handler.Id, out var removedHandler))
-                    removedHandler.DisposeHandler();
+                if (
+                    _handlers.TryRemove(new KeyValuePair<string, ProxyHandler>(handler.Id, handler))
+                )
+                    handler.DisposeHandler();
             }
         }
 
-        public override void DisposeHandler()
+        public void DisposeHandler()
         {
             if (_disposed)
                 return;
@@ -202,7 +238,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             foreach (var handler in _handlers.Values)
                 handler.DisposeHandler();
             _handlers.Clear();
-            base.DisposeHandler();
         }
 
         protected ProxyHandler CreateProxyHandler(
@@ -223,7 +258,9 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
             if (!match.Success && ProxyInfo != null)
                 match = Regex.Match(ProxyInfo.Url, "expireMinutes=(\\d+)");
 
-            return match.Success ? int.Parse(match.Groups[1].Value) : 5;
+            return match.Success && int.TryParse(match.Groups[1].Value, out var minutes)
+                ? Math.Clamp(minutes, 1, 1440)
+                : 5;
         }
 
         protected string GetProtocol(string url)
@@ -233,12 +270,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.Clients
                 match = Regex.Match(ProxyInfo.Url, "protocol=(socks4|socks5|http|https)");
 
             return match.Success ? match.Groups[1].Value : "socks5";
-        }
-
-        private static string GetEmailDomain(string email)
-        {
-            var index = email.LastIndexOf('@');
-            return index >= 0 && index < email.Length - 1 ? email[(index + 1)..] : email;
         }
     }
 }

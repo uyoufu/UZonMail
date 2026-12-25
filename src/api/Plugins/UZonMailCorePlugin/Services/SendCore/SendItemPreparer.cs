@@ -36,6 +36,7 @@ public sealed class SendItemPreparer(
     {
         var db = sendingContext.SqlContext;
         var sendingItem = payload.Item;
+        sendingItem.UnsubscribeToken = Sigin.ObjectId.ObjectId.NewObjectId().ToString();
         var variables = new SendingItemExcelData(sendingItem.Data);
         var setting = await settingsService.GetSetting<SendingSetting>(db, sendingItem.UserId);
         var attachments = await attachmentResolver.ResolveAsync(sendingItem);

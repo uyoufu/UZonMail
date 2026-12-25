@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using UzonMail.DB.Managers.Cache;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.Settings;
@@ -84,7 +85,10 @@ public abstract class BaseSettingModel : BaseDBCache<SqlContext, AppSettingCache
 
             if (status == AppSettingStatus.Enabled)
             {
-                var value = jsonSetting.JsonData.SelectTokenOrDefault<T>(key, default);
+                var token = jsonSetting.JsonData.SelectToken(key);
+                if (token is null || token.Type is JTokenType.Null or JTokenType.Undefined)
+                    continue;
+                var value = token.ToObject<T>();
                 if (value is not null && match(value))
                     return (true, value);
             }

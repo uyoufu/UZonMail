@@ -1,3 +1,4 @@
+using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.Proxies;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.Utils.Web.Service;
@@ -37,7 +38,39 @@ public sealed class NetworkRouteResolver(
             return NetworkRouteResolution.Failure("已配置代理，但没有匹配到可用代理");
 
         cancellationToken.ThrowIfCancellationRequested();
-        var client = await handler.GetProxyClientAsync(serviceProvider, request.MatchAddress);
+        if (
+            request.PreviousEgress != null
+            && request.ExplicitProxyId <= 0
+            && request.AvailableProxyIds.Count > 1
+        )
+        {
+            var alternative = await proxiesManager.GetAlternativeAsync(
+                serviceProvider,
+                request.SenderAccount.UserId,
+                request.MatchAddress,
+                request.AvailableProxyIds,
+                request.PreviousEgress
+            );
+            if (alternative != null)
+                handler = alternative;
+        }
+        var selected = handler is Proxies.Clients.ProxyHandlersCluster pool
+            ? await pool.SelectProxyClientAsync(
+                serviceProvider,
+                request.MatchAddress,
+                request.SenderAccount.UserId,
+                cancellationToken,
+                request.PreviousEgress
+            )
+            : await handler.SelectProxyClientAsync(
+                serviceProvider,
+                request.MatchAddress,
+                request.SenderAccount.UserId,
+                cancellationToken
+            );
+        if (selected.RetryAtUtc is { } retryAt)
+            return new(false, null, SendFailureKind.RateLimited, "代理出口发送速率限制", retryAt);
+        var client = selected.Client;
         if (client is null)
             return NetworkRouteResolution.Failure($"代理 {handler.Id} 当前没有可用端点");
 

@@ -1,14 +1,15 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Uamazing.Utils.Web.ResponseModel;
+using UzonMail.CorePlugin.Services.SendCore.Proxies;
 using UzonMail.CorePlugin.Services.Settings;
 using UzonMail.DB.Extensions;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.DB.SQL.Core.Settings;
+using UzonMail.Utils.Resources.Langs;
 using UzonMail.Utils.Web.PagingQuery;
 using UzonMail.Utils.Web.ResponseModel;
-using UzonMail.Utils.Resources.Langs;
 
 namespace UzonMail.CorePlugin.Controllers.Settings
 {
@@ -18,6 +19,7 @@ namespace UzonMail.CorePlugin.Controllers.Settings
     public class ProxyController(
         SqlContext db,
         ProxyService proxyService,
+        IProxiesManager proxies,
         TokenService tokenService
     ) : ControllerBaseV1
     {
@@ -33,7 +35,9 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             var isExist = await proxyService.ValidateProxyName(name);
             if (isExist)
             {
-                return ResponseResult<bool>.Fail(new LocalizedApiError(ApiErrorKey.OperationNotAllowed));
+                return ResponseResult<bool>.Fail(
+                    new LocalizedApiError(ApiErrorKey.OperationNotAllowed)
+                );
             }
             return true.ToSuccessResponse();
         }
@@ -49,17 +53,21 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             var isExist = await proxyService.ValidateProxyName(userProxy.Name);
             if (isExist)
             {
-                return ResponseResult<Proxy>.Fail(new LocalizedApiError(ApiErrorKey.OperationNotAllowed));
+                return ResponseResult<Proxy>.Fail(
+                    new LocalizedApiError(ApiErrorKey.OperationNotAllowed)
+                );
             }
 
             // 验证代理设置是否合法
             if (!ProxyInfo.CanParse(userProxy.Url))
             {
-                return ResponseResult<Proxy>.Fail(new LocalizedApiError(ApiErrorKey.InvalidRequest));
+                return ResponseResult<Proxy>.Fail(
+                    new LocalizedApiError(ApiErrorKey.InvalidRequest)
+                );
             }
 
             var proxy = await proxyService.CreateProxy(userProxy);
-            return proxy.ToSuccessResponse();
+            return Redact(proxy).ToSuccessResponse();
         }
 
         /// <summary>
@@ -71,7 +79,7 @@ namespace UzonMail.CorePlugin.Controllers.Settings
         public async Task<ResponseResult<bool>> UpdateProxy(Proxy userProxy)
         {
             var result = await proxyService.UpdateProxy(userProxy);
-            return result.ToSuccessResponse();
+            return result ? true.ToSuccessResponse() : false.ToFailResponse("代理不存在或无权操作");
         }
 
         /// <summary>
@@ -86,12 +94,15 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             var tokenPayloads = tokenService.GetTokenPayloads();
             var organizationId = isShared ? tokenPayloads.OrganizationId : 0;
 
-            await db.Proxies.UpdateAsync(
+            var changed = await db.Proxies.UpdateAsync(
                 x => x.Id == id && x.UserId == tokenPayloads.UserId,
                 x =>
                     x.SetProperty(y => y.OrganizationId, organizationId)
                         .SetProperty(y => y.IsShared, isShared)
             );
+            if (changed != 1)
+                return false.ToFailResponse("代理不存在或无权操作");
+            proxies.Invalidate();
             return true.ToSuccessResponse();
         }
 
@@ -105,8 +116,12 @@ namespace UzonMail.CorePlugin.Controllers.Settings
         {
             // 只能删除自己的代理
             var userId = tokenService.GetUserSqlId();
-            db.Proxies.Remove(new Proxy { Id = id, UserId = userId });
-            await db.SaveChangesAsync();
+            var changed = await db
+                .Proxies.Where(x => x.Id == id && x.UserId == userId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDeleted, true));
+            if (changed != 1)
+                return false.ToFailResponse("代理不存在或无权操作");
+            proxies.Invalidate();
             return true.ToSuccessResponse();
         }
 
@@ -124,7 +139,7 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             );
             if (!string.IsNullOrEmpty(filter))
             {
-                dbSet = dbSet.Where(x => x.Name.Contains(filter) || x.Url.Contains(filter));
+                dbSet = dbSet.Where(x => x.Name.Contains(filter));
             }
 
             var count = await dbSet.CountAsync();
@@ -152,10 +167,10 @@ namespace UzonMail.CorePlugin.Controllers.Settings
                 );
             if (!string.IsNullOrEmpty(filter))
             {
-                dbSet = dbSet.Where(x => x.Name.Contains(filter) || x.Url.Contains(filter));
+                dbSet = dbSet.Where(x => x.Name.Contains(filter));
             }
             var results = await dbSet.Page(pagination).ToListAsync();
-            return results.ToSuccessResponse();
+            return results.Select(Redact).ToList().ToSuccessResponse();
         }
 
         /// <summary>
@@ -174,7 +189,7 @@ namespace UzonMail.CorePlugin.Controllers.Settings
                 .Where(x => x.IsActive);
             if (!string.IsNullOrEmpty(filter))
             {
-                dbSet = dbSet.Where(x => x.Name.Contains(filter) || x.Url.Contains(filter));
+                dbSet = dbSet.Where(x => x.Name.Contains(filter));
             }
 
             var count = await dbSet.CountAsync();
@@ -203,10 +218,10 @@ namespace UzonMail.CorePlugin.Controllers.Settings
                 .Where(x => x.IsActive);
             if (!string.IsNullOrEmpty(filter))
             {
-                dbSet = dbSet.Where(x => x.Name.Contains(filter) || x.Url.Contains(filter));
+                dbSet = dbSet.Where(x => x.Name.Contains(filter));
             }
             var results = await dbSet.Page(pagination).ToListAsync();
-            return results.ToSuccessResponse();
+            return results.Select(Redact).ToList().ToSuccessResponse();
         }
 
         /// <summary>
@@ -221,12 +236,30 @@ namespace UzonMail.CorePlugin.Controllers.Settings
             var dbSet = db
                 .Proxies.Where(x => x.IsActive)
                 .Where(x =>
-                    x.OrganizationId == tokenPayloads.OrganizationId
+                    (x.IsShared && x.OrganizationId == tokenPayloads.OrganizationId)
                     || x.UserId == tokenPayloads.UserId
                 );
 
             var results = await dbSet.ToListAsync();
-            return results.ToSuccessResponse();
+            return results.Select(Redact).ToList().ToSuccessResponse();
         }
+
+        private static Proxy Redact(Proxy proxy) =>
+            new()
+            {
+                Id = proxy.Id,
+                ObjectId = proxy.ObjectId,
+                UserId = proxy.UserId,
+                OrganizationId = proxy.OrganizationId,
+                Name = proxy.Name,
+                IsActive = proxy.IsActive,
+                IsShared = proxy.IsShared,
+                Priority = proxy.Priority,
+                Description = proxy.Description,
+                MatchRegex = proxy.MatchRegex,
+                Url = Uri.TryCreate(proxy.Url, UriKind.Absolute, out var uri)
+                    ? $"{uri.Scheme}://{uri.Authority}"
+                    : ""
+            };
     }
 }

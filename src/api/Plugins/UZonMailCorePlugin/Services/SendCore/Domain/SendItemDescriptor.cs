@@ -4,7 +4,8 @@ public sealed record SendItemDescriptor(
     long Id,
     long SendingGroupId,
     long SenderAccountId,
-    int TriedCount
+    int TriedCount,
+    DateTime? RetryAtUtc = null
 );
 
 public readonly record struct SendItemCursor(long SenderAccountId, long Id)

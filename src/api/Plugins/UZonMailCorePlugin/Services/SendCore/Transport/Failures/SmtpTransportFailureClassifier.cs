@@ -11,7 +11,7 @@ public sealed class SmtpTransportFailureClassifier
     : ITransportFailureClassifier,
         ISingletonService<ITransportFailureClassifier>
 {
-    private static readonly HashSet<int> PermanentAuthenticationCodes = [432, 530, 534, 535, 538];
+    private static readonly HashSet<int> PermanentAuthenticationCodes = [534, 535, 538];
 
     public TransportResult Classify(Exception exception)
     {
@@ -22,12 +22,13 @@ public sealed class SmtpTransportFailureClassifier
             SmtpCommandException smtp => ClassifySmtp(smtp),
             AuthenticationException
             or System.Security.Authentication.AuthenticationException
-            or SslHandshakeException
                 => TransportResult.Failure(
                     SendFailureKind.SenderAccountPermanent,
-                    exception.Message,
+                    "SMTP " + exception.GetType().Name,
                     errorCode: exception.GetType().Name
                 ),
+            SslHandshakeException
+                => TransportResult.Failure(SendFailureKind.Network, "SMTP TLS 握手失败"),
             SocketException
             or IOException
             or TimeoutException
@@ -35,13 +36,13 @@ public sealed class SmtpTransportFailureClassifier
             or ServiceNotAuthenticatedException
                 => TransportResult.Failure(
                     SendFailureKind.Network,
-                    exception.Message,
+                    "SMTP " + exception.GetType().Name,
                     errorCode: exception.GetType().Name
                 ),
             _
                 => TransportResult.Failure(
                     SendFailureKind.Unknown,
-                    exception.Message,
+                    "SMTP " + exception.GetType().Name,
                     errorCode: exception.GetType().Name
                 ),
         };
@@ -52,6 +53,10 @@ public sealed class SmtpTransportFailureClassifier
         var statusCode = (int)exception.StatusCode;
         var kind = statusCode switch
         {
+            _
+                when exception.ErrorCode == SmtpErrorCode.RecipientNotAccepted
+                    && statusCode is >= 400 and < 500
+                => SendFailureKind.RecipientTemporary,
             _ when PermanentAuthenticationCodes.Contains(statusCode)
                 => SendFailureKind.SenderAccountPermanent,
             >= 400 and < 500 => SendFailureKind.Transient,
@@ -60,13 +65,13 @@ public sealed class SmtpTransportFailureClassifier
                 => SendFailureKind.RecipientPermanent,
             >= 500 when exception.ErrorCode == SmtpErrorCode.MessageNotAccepted
                 => SendFailureKind.MessagePermanent,
-            >= 500 => SendFailureKind.SenderAccountPermanent,
+            >= 500 => SendFailureKind.MessagePermanent,
             _ => SendFailureKind.Unknown,
         };
 
         return TransportResult.Failure(
             kind,
-            exception.Message,
+            $"SMTP {statusCode} {exception.ErrorCode}",
             statusCode,
             exception.ErrorCode.ToString(),
             exception.Mailbox?.Address
@@ -78,6 +83,11 @@ public sealed class SmtpTransportFailureClassifier
         if (exception.ErrorCode != SmtpErrorCode.RecipientNotAccepted || exception.Mailbox == null)
             return false;
 
-        return (int)exception.StatusCode is 550 or 551 or 553;
+        return (int)exception.StatusCode >= 500
+            && System.Text.RegularExpressions.Regex.IsMatch(
+                exception.Message,
+                @"\b5\.1\.(1|3|6)\b",
+                System.Text.RegularExpressions.RegexOptions.NonBacktracking
+            );
     }
 }

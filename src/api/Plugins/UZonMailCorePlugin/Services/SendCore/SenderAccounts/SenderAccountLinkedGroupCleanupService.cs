@@ -45,12 +45,11 @@ public sealed class SenderAccountLinkedGroupCleanupService(
                     sendingItemIds,
                     senderAccount.ErroredMessage
                 );
-                var sendingGroup = await SendingGroupUpdater.UpdateSendingGroupSentInfo(
+                await SendingGroupUpdater.UpdateAndNotifyAsync(
                     db,
-                    sendingGroupId
-                );
-                await client.SendingGroupProgressChanged(
-                    new SendingGroupProgressArg(sendingGroup, groupTaskStartDate)
+                    sendingGroupId,
+                    hub,
+                    groupTaskStartDate
                 );
                 continue;
             }
@@ -82,7 +81,10 @@ public sealed class SenderAccountLinkedGroupCleanupService(
             return Task.CompletedTask;
 
         return db.SendingItems.UpdateAsync(
-            x => x.SendingGroupId == sendingGroupId && sendingItemIds.Contains(x.Id),
+            x =>
+                x.SendingGroupId == sendingGroupId
+                && sendingItemIds.Contains(x.Id)
+                && x.Status == SendingItemStatus.Pending,
             x =>
                 x.SetProperty(y => y.Status, SendingItemStatus.Failed)
                     .SetProperty(y => y.SendDate, DateTime.UtcNow)

@@ -63,6 +63,8 @@ const statusTabOptions = computed(() => [
   { label: t('sendDetail.sending'), value: SendingItemStatus.Pending },
   { label: t('sendDetail.notSent'), value: SendingItemStatus.Created },
   { label: t('sendDetail.success'), value: SendingItemStatus.Success },
+  { label: t('sendDetail.partial'), value: SendingItemStatus.PartialSuccess },
+  { label: t('sendDetail.confirmation'), value: SendingItemStatus.AwaitingConfirmation },
   { label: t('sendDetail.failed'), value: SendingItemStatus.Failed }
 ])
 watch(statusTab, () => {
@@ -73,6 +75,7 @@ const sendingGroupId = ref(vueProps.sendingGroupId)
 
 import type { QTableColumn } from 'quasar'
 import { formatDate } from 'src/utils/format'
+import { getSendingProgress } from './sendingStatistics'
 
 import { useQTable, useQTableIndex } from 'src/compositions/qTableUtils'
 import type { IRequestPagination, TTableFilterObject } from 'src/compositions/types'
@@ -171,7 +174,7 @@ onMounted(async () => {
   // 读取初始状态
   const { data } = await getSendingGroupRunningInfo(sendingGroupId.value as number)
   if (data.status !== SendingGroupStatus.Sending) return
-  sendingGroupProgressValue.value = data.sentCount / data.totalCount
+  sendingGroupProgressValue.value = getSendingProgress(data.sentCount, data.totalCount)
 })
 // 注册单个邮件发送进度回调
 function onSendingItemStatusChanged(arg: ISendingItemStatusChangedArg) {
@@ -194,7 +197,7 @@ function onSendingGroupProgressChanged(arg: ISendingGroupProgressArg) {
     // notifySuccess(`邮件组 ${arg.sendingGroupId} 发送完成`)
     return
   }
-  sendingGroupProgressValue.value = arg.current / arg.total
+  sendingGroupProgressValue.value = getSendingProgress(arg.sentCount, arg.total)
 }
 subscribeOne(UzonMailClientMethods.sendingGroupProgressChanged, onSendingGroupProgressChanged)
 // #endregion

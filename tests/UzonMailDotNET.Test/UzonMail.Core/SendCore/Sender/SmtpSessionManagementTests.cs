@@ -65,8 +65,14 @@ public sealed class SmtpSessionManagementTests
         await using var manager = new SmtpClientsManager(null!, new SmtpConnector(), factory);
         var context = CreateContext();
 
-        var created = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
-        var cached = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var created = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
+        var cached = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var createdLease = created.Data!;
         await using var cachedLease = cached.Data!;
 
@@ -89,13 +95,19 @@ public sealed class SmtpSessionManagementTests
         await using var manager = new SmtpClientsManager(null!, new SmtpConnector(), factory);
         var context = CreateContext();
 
-        var initial = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var initial = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using (var initialLease = initial.Data!)
         {
             initialLease.Invalidate();
         }
 
-        var replacement = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var replacement = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var replacementLease = replacement.Data!;
 
         Assert.AreEqual(2, factory.CreateCount);
@@ -114,10 +126,13 @@ public sealed class SmtpSessionManagementTests
             new QueueSessionFactory(session)
         );
 
-        var result = await manager.AcquireSmtpSessionAsync(CreateContext(), NetworkRoute.Direct);
+        var result = await manager.AcquireSmtpSessionAsync(
+            CreateContext().CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
 
         Assert.IsFalse(result.Ok);
-        Assert.AreEqual("offline", result.Message);
+        Assert.AreEqual("SMTP IOException", result.Message);
         Assert.IsTrue(session.Disposed);
         Assert.IsEmpty(manager.SmtpClientKeys);
     }
@@ -134,7 +149,7 @@ public sealed class SmtpSessionManagementTests
         using var cancellation = new CancellationTokenSource();
 
         var canceledAcquisition = manager.AcquireSmtpSessionAsync(
-            CreateContext(),
+            CreateContext().CurrentAttempt!.PreparedItem.SenderAccount,
             NetworkRoute.Direct,
             cancellation.Token
         );
@@ -149,7 +164,10 @@ public sealed class SmtpSessionManagementTests
         catch (OperationCanceledException) { }
 
         connectGate.SetResult(true);
-        var reused = await manager.AcquireSmtpSessionAsync(CreateContext(), NetworkRoute.Direct);
+        var reused = await manager.AcquireSmtpSessionAsync(
+            CreateContext().CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var reusedLease = reused.Data!;
 
         Assert.IsTrue(reused.Ok);
@@ -165,9 +183,15 @@ public sealed class SmtpSessionManagementTests
         var factory = new QueueSessionFactory(direct, proxied);
         await using var manager = new SmtpClientsManager(null!, new SmtpConnector(), factory);
         var context = CreateContext();
-        var directResult = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var directResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         var proxyRoute = new NetworkRoute(NetworkRouteKind.StaticProxy, "proxy-1", null);
-        var proxyResult = await manager.AcquireSmtpSessionAsync(context, proxyRoute);
+        var proxyResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            proxyRoute
+        );
         await using var directLease = directResult.Data!;
         await using var proxyLease = proxyResult.Data!;
 
@@ -196,7 +220,10 @@ public sealed class SmtpSessionManagementTests
             new SmtpConnector(),
             new QueueSessionFactory(session)
         );
-        var result = await manager.AcquireSmtpSessionAsync(CreateContext(), NetworkRoute.Direct);
+        var result = await manager.AcquireSmtpSessionAsync(
+            CreateContext().CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var lease = result.Data!;
 
         var sending = lease.SendMessageAsync(new MimeMessage());
@@ -220,15 +247,24 @@ public sealed class SmtpSessionManagementTests
         var factory = new QueueSessionFactory(first, second);
         await using var manager = new SmtpClientsManager(null!, new SmtpConnector(), factory);
         var context = CreateContext();
-        var firstResult = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var firstResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var firstLease = firstResult.Data!;
 
         firstLease.Invalidate();
-        var replacementResult = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var replacementResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var replacementLease = replacementResult.Data!;
 
         firstLease.Invalidate();
-        var reusedReplacement = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var reusedReplacement = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var reusedReplacementLease = reusedReplacement.Data!;
 
         Assert.AreEqual(2, factory.CreateCount);
@@ -249,8 +285,14 @@ public sealed class SmtpSessionManagementTests
             new QueueSessionFactory(session)
         );
         var context = CreateContext();
-        var firstResult = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
-        var secondResult = await manager.AcquireSmtpSessionAsync(context, NetworkRoute.Direct);
+        var firstResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
+        var secondResult = await manager.AcquireSmtpSessionAsync(
+            context.CurrentAttempt!.PreparedItem.SenderAccount,
+            NetworkRoute.Direct
+        );
         await using var firstLease = firstResult.Data!;
         await using var secondLease = secondResult.Data!;
 
@@ -362,7 +404,7 @@ public sealed class SmtpSessionManagementTests
         public IProxyClient? ProxyClient { get; set; }
         public int SentCount { get; private set; }
 
-        public void SetParams(SmtpClientKey clientKey, int cooldownMilliseconds) { }
+        public void SetParams(SmtpClientKey clientKey) { }
 
         public async Task ConnectAsync(
             string host,
@@ -434,8 +476,7 @@ public sealed class SmtpSessionManagementTests
         public SendingProtocol Type { get; } = type;
 
         public Task<TransportResult> SendAsync(
-            SendingContext context,
-            MimeMessage message,
+            TransportRequest request,
             CancellationToken cancellationToken = default
         ) => Task.FromResult(TransportResult.Success());
 

@@ -50,6 +50,8 @@ export interface ISendingGroupInfo {
   subjects: string, // 主题
   attachments: object[], // 附件
   totalCount: number, // 总数
+  partialSuccessCount?: number,
+  awaitingConfirmationCount?: number,
   sentCount: number, // 已发送数
   successCount: number, // 成功数
   progress?: number, // 由实时进度事件更新
@@ -107,6 +109,8 @@ export interface IRunningSendingGroup {
   subjects: string
   progress: number,
   totalCount: number,
+  partialSuccessCount?: number,
+  awaitingConfirmationCount?: number,
   sentCount: number,
   successCount?: number,
   status?: number
@@ -133,7 +137,9 @@ export interface ISendingGroupStatusInfo {
   id: number
   progress: number,
   totalCount: number,
-  sentCount: SendingGroupStatus,
+  partialSuccessCount?: number,
+  awaitingConfirmationCount?: number,
+  sentCount: number,
   successCount?: number,
   status?: number
 }

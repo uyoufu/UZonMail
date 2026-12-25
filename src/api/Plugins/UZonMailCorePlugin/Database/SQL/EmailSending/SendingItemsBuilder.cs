@@ -98,6 +98,7 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
                     var sendingItemRecipientContact = new SendingItemRecipient()
                     {
                         SendingItemId = sendingItem.Id,
+                        DeliveryStatus = RecipientDeliveryStatus.Pending,
                         RecipientContactId = recipientContact.Id,
                         RecipientEmail = recipientContact.Email,
                         Role = RecipientRole.Recipient
@@ -110,6 +111,7 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
                     var sendingItemRecipientContact = new SendingItemRecipient()
                     {
                         SendingItemId = sendingItem.Id,
+                        DeliveryStatus = RecipientDeliveryStatus.Pending,
                         RecipientContactId = recipientContact.Id,
                         RecipientEmail = recipientContact.Email,
                         Role = RecipientRole.CC
@@ -122,6 +124,7 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
                     var sendingItemRecipientContact = new SendingItemRecipient()
                     {
                         SendingItemId = sendingItem.Id,
+                        DeliveryStatus = RecipientDeliveryStatus.Pending,
                         RecipientContactId = recipientContact.Id,
                         RecipientEmail = recipientContact.Email,
                         Role = RecipientRole.BCC
@@ -133,6 +136,7 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
                 sendingItem.RecipientEmails = string.Join(",", temps.Select(x => x.RecipientEmail));
                 sendingItemRecipientContactRelations.AddRange(temps);
             }
+            await MarkInvalidRecipientsAsync(sendingItems, sendingItemRecipientContactRelations);
             db.SendingItemRecipients.AddRange(sendingItemRecipientContactRelations);
             await db.SaveChangesAsync();
 
@@ -143,6 +147,52 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
         /// 获取收件人及其对应的 Excel 行数据。
         /// </summary>
         /// <returns></returns>
+        private async Task MarkInvalidRecipientsAsync(
+            List<SendingItem> items,
+            List<SendingItemRecipient> rows
+        )
+        {
+            var invalid = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var addresses = rows.Select(x => x.RecipientEmail)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var page in addresses.Chunk(500))
+            {
+                var blocked = await db
+                    .RecipientContacts.IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(x =>
+                        x.OrganizationId == organizationId
+                        && x.ValidationStatus == RecipientValidationStatus.Invalid
+                        && page.Contains(x.Email)
+                    )
+                    .Select(x => x.Email)
+                    .ToListAsync();
+                invalid.UnionWith(blocked);
+            }
+            if (invalid.Count == 0)
+                return;
+            var excluded = new HashSet<long>();
+            foreach (var groupRows in rows.GroupBy(x => x.SendingItemId))
+            {
+                foreach (
+                    var row in groupRows.Where(x =>
+                        x.RecipientEmail != null && invalid.Contains(x.RecipientEmail)
+                    )
+                )
+                {
+                    row.DeliveryStatus = RecipientDeliveryStatus.Suppressed;
+                    row.Reason = "组织内已标记为无效地址";
+                }
+                if (groupRows.All(x => x.DeliveryStatus == RecipientDeliveryStatus.Suppressed))
+                    excluded.Add(groupRows.Key);
+            }
+            foreach (var item in items.Where(x => excluded.Contains(x.Id)))
+            {
+                item.Status = SendingItemStatus.Invalid;
+                item.SendResult = "全部收件地址已标记为无效";
+            }
+        }
+
         private async Task<List<SendingRecipient>> GetAllRecipients()
         {
             List<EmailAddress> recipientContacts = [];
@@ -152,19 +202,9 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
             if (group.RecipientContactGroups?.Count > 0)
             {
                 var groupIds = group.RecipientContactGroups.Select(x => x.Id).ToList();
-                var invalidRecipientEmails = db
-                    .RecipientContacts.IgnoreQueryFilters()
-                    .Where(x =>
-                        x.OrganizationId == organizationId
-                        && x.ValidationStatus == RecipientValidationStatus.Invalid
-                    )
-                    .Select(x => x.Email);
                 var temps = await db
                     .RecipientContacts.AsNoTracking()
-                    .Where(x =>
-                        groupIds.Contains(x.EmailGroupId)
-                        && !invalidRecipientEmails.Contains(x.Email)
-                    )
+                    .Where(x => x.UserId == group.UserId && groupIds.Contains(x.EmailGroupId))
                     .ToListAsync();
                 recipientContacts.AddRange(
                     temps.ConvertAll(x =>
@@ -317,6 +357,7 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
             SendingItemExcelData? excelRow
         )
         {
+            var attachments = ResolveAttachments(excelRow);
             return new SendingItem
             {
                 SendingGroupId = group.Id,
@@ -324,7 +365,8 @@ namespace UzonMail.CorePlugin.Database.SQL.EmailSending
                 Recipients = recipientAddresses.Select(CloneEmailAddress).ToList(),
                 CC = ResolveEmailAddresses(group.CcBoxes, excelRow?.CC),
                 BCC = ResolveEmailAddresses(group.BccBoxes, excelRow?.BCC),
-                Attachments = ResolveAttachments(excelRow),
+                Attachments = attachments,
+                AttachmentUsageIds = attachments?.Select(file => file.Id).ToList(),
                 Status = SendingItemStatus.Created
             };
         }

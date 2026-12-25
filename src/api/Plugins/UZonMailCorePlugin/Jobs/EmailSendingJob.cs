@@ -31,7 +31,9 @@ namespace UzonMail.CorePlugin.Jobs
 
             var sendingGroup = await db
                 .SendingGroups.Where(x =>
-                    x.Id == sendingGroupId && x.SendingType == SendingGroupType.Scheduled
+                    x.Id == sendingGroupId
+                    && x.SendingType == SendingGroupType.Scheduled
+                    && x.Status == SendingGroupStatus.Created
                 )
                 .Include(x => x.SenderAccounts)
                 .Include(x => x.Templates)

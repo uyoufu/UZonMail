@@ -22,21 +22,13 @@ namespace UzonMail.CorePlugin.Services.SendCore.Utils
             DateTime groupTaskStartDate
         )
         {
-            var sendingGroup = await db.SendingGroups.FirstAsync(x => x.Id == sendingGroupId);
-            // 标记办结
-            sendingGroup.Status = status;
-            sendingGroup.SendEndDate = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-
-            // 通知发件组发送完成
-            await hubContext
-                .GetUserClient(sendingGroup.UserId)
-                .SendingGroupProgressChanged(
-                    new SendingGroupProgressArg(sendingGroup, groupTaskStartDate)
-                    {
-                        ProgressType = ProgressType.End
-                    }
-                );
+            var sendingGroup = await SendingGroupUpdater.UpdateAndNotifyAsync(
+                db,
+                sendingGroupId,
+                hubContext,
+                groupTaskStartDate,
+                status
+            );
 
             await notification.Notify(sendingGroup);
         }

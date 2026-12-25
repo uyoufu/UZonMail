@@ -9,7 +9,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Runtime;
 public sealed class CurrentSendRuntimeDiagnostics(
     UserGroupTasksPools groupPools,
     SenderAccountsManager senderAccounts,
-    ISendingTasksManager tasksManager
+    ISendingWorkerCoordinator tasksManager
 ) : ISendRuntimeDiagnostics, ISingletonService<ISendRuntimeDiagnostics>
 {
     public SendRuntimeSnapshot GetSnapshot()
@@ -31,7 +31,9 @@ public sealed class CurrentSendRuntimeDiagnostics(
             .Values.Select(senderAccount => new SendRuntimeSenderAccountSnapshot(
                 new SenderAccountKey(senderAccount.UserId, senderAccount.Id),
                 senderAccount.IsRunningInTask ? 1 : 0,
-                senderAccount.ShouldDispose
+                senderAccount.ShouldDispose,
+                senderAccount.NextEligibleUtc,
+                senderAccount.RateBlockedReason
             ))
             .ToList();
         return new SendRuntimeSnapshot(

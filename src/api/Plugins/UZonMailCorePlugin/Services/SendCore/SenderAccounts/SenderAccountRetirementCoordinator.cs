@@ -38,7 +38,8 @@ public sealed class SenderAccountRetirementCoordinator(
         // 关联组是否仍有可用发件箱，必须在当前发件箱移出运行池后判断。
         await invalidationPersistence.PersistAsync(senderAccount);
         senderAccountsManager.RemoveSenderAccount(senderAccount, senderAccount.ErroredMessage);
-        await linkedGroupCleanup.CleanupAsync(senderAccount, groupTaskStartDate);
+        if (currentAttempt == null)
+            await linkedGroupCleanup.CleanupAsync(senderAccount, groupTaskStartDate);
 
         var descriptor = currentAttempt?.Descriptor;
         var canRetry =

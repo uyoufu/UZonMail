@@ -1,7 +1,8 @@
 <template>
   <div class="column unsubscribe-page_container">
     <div v-html="unsubscribeHtml" :inert="true"></div>
-    <CommonBtn class="q-mt-xl self-center" :label="btnLabel" :disable="diableUnsubscribeBtn"
+    <q-input v-if="requiresEmail && !unsubscribed" v-model.trim="email" type="email" outlined class="q-mt-md" :label="t('unsubscribePage.email')" />
+    <CommonBtn class="q-mt-xl self-center" :label="btnLabel" :disable="!token || !ready || submitting || unsubscribed || (requiresEmail && !email)"
       @click="onUnsubscribeClicked" size="md" />
   </div>
 </template>
@@ -26,7 +27,7 @@ const unsubscribeId = ref(0)
 import { useRoute } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { getUnsubscribePage } from 'src/api/pro/unsubscribePage'
-import { isUnsubscribed, unsubscribe } from 'src/api/pro/unsubscribe'
+import { getUnsubscribeTarget, isUnsubscribed, unsubscribe } from 'src/api/pro/unsubscribe'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -46,9 +47,12 @@ async function loadUnsubscribePage () {
   unsubscribeHtml.value = data.htmlContent
 
   if (token.value) {
+    const target = await getUnsubscribeTarget(token.value)
+    requiresEmail.value = target.data.requiresEmail
+    ready.value = true
     const { data: isUnsubscribedResult } = await isUnsubscribed(token.value)
     if (isUnsubscribedResult) {
-      diableUnsubscribeBtn.value = true
+      unsubscribed.value = true
     }
   }
 }
@@ -61,24 +65,29 @@ watch(getCurrentLocale(), async () => {
 })
 
 const unsubscribeHtml = ref('<div>empty</div>')
-const btnLabel = computed(() => diableUnsubscribeBtn.value
+const btnLabel = computed(() => unsubscribed.value
   ? t('unsubscribePage.unsubscribed')
   : t('unsubscribePage.unsubscribe'))
-const diableUnsubscribeBtn = ref(false)
-async function onUnsubscribeClicked () {
-  diableUnsubscribeBtn.value = true
-  if (!token.value) {
-    return
+const unsubscribed = ref(false)
+const requiresEmail = ref(false)
+const email = ref('')
+const ready = ref(false)
+const submitting = ref(false)
+async function onUnsubscribeClicked() {
+  if (!token.value || submitting.value) return
+  submitting.value = true
+  try {
+    const { data } = await unsubscribe(token.value, requiresEmail.value ? email.value : undefined)
+    unsubscribed.value = data
+  } finally {
+    submitting.value = false
   }
-
-  // 发送退订请求
-  await unsubscribe(token.value)
 }
 </script>
 
 <style lang="scss" scoped>
 .unsubscribe-page_container {
-  min-width: 400px;
+  min-width: 0;
   width: 100%;
   height: 100%;
   padding: 20px;

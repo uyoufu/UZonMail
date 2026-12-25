@@ -11,6 +11,7 @@ using UzonMail.CorePlugin.Services.Emails;
 using UzonMail.CorePlugin.Services.SendCore;
 using UzonMail.CorePlugin.Services.SendCore.Contexts;
 using UzonMail.CorePlugin.Services.SendCore.Domain;
+using UzonMail.CorePlugin.Services.SendCore.Limits;
 using UzonMail.CorePlugin.Services.SendCore.Networking;
 using UzonMail.CorePlugin.Services.SendCore.Reading;
 using UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains;
@@ -235,7 +236,12 @@ public sealed class ReplyToSendingTests
             .Options;
         await using var writeDb = new SqlContext(options);
         var accountId = await writeDb.EmailAccounts.Select(x => x.Id).SingleAsync();
-        var updated = await new EmailAccountManagementService(writeDb, null!, null!, null!).UpdateAsync(
+        var updated = await new EmailAccountManagementService(
+            writeDb,
+            null!,
+            null!,
+            null!
+        ).UpdateAsync(
             OwnerId,
             accountId,
             new EmailAccountWriteDto
@@ -318,17 +324,22 @@ public sealed class ReplyToSendingTests
 
     private static async Task<MimeMessage> CaptureSmtpMessageAsync(SendingContext context)
     {
-        using var rateLimiter = new IPRateLimiter();
+        using var rateCache = new DBCacheManager(Options.Create(new DBCacheOptions()));
+        var admission = new SendRateAdmission(
+            new SendingLimitPolicies(rateCache, new SendingSettingsChanges()),
+            new SendRateLimiter(TimeProvider.System),
+            TimeProvider.System
+        );
         var capture = new SmtpCapture();
         var smtp = new SmtpSender(
-            rateLimiter,
             new SmtpTransportFailureClassifier(),
             new SmtpConnector(),
             capture
         );
         var handler = new LocalEmailSendingHandler(
             new EmailSendersManager([smtp]),
-            new PreparedSendItemValidator()
+            new PreparedSendItemValidator(),
+            admission
         );
         await handler.Execute(context);
 
@@ -372,7 +383,7 @@ public sealed class ReplyToSendingTests
         public IReadOnlyCollection<SmtpClientKey> SmtpClientKeys => [];
 
         public Task<Result<ISmtpSessionLease>> AcquireSmtpSessionAsync(
-            SendingContext context,
+            SenderEmailAddress senderAccount,
             NetworkRoute route,
             CancellationToken cancellationToken = default
         ) => Task.FromResult(Result<ISmtpSessionLease>.Success(this));

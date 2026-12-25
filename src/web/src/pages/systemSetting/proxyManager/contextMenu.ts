@@ -73,7 +73,11 @@ export function useContextMenu (deleteRowById: deleteRowByIdType<IProxy>) {
 
     // 更新默认值
     fields.forEach(field => {
-      field.value = proxyInfo[field.name]
+      field.value = field.name === 'url' ? '' : proxyInfo[field.name]
+      if (field.name === 'url') {
+        field.required = false
+        field.validate = value => Promise.resolve(value && !URL.canParse(value) ? { ok: false, message: t('pages.proxy.urlInvalid') } : { ok: true })
+      }
     })
 
     // 打开弹窗
@@ -93,7 +97,8 @@ export function useContextMenu (deleteRowById: deleteRowByIdType<IProxy>) {
     await updateProxy(Object.assign(data, { id: proxyData.id }))
 
     // 修改本机数据
-    Object.assign(proxyData, data)
+    const address = data.url ? new URL(data.url) : undefined
+    Object.assign(proxyData, data, { url: address ? address.protocol + '//' + address.host : proxyData.url })
     notifySuccess(t('pages.proxy.updateSuccess'))
   }
 

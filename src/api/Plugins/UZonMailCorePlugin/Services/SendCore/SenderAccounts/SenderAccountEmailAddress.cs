@@ -11,14 +11,14 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
     /// 该地址可能仅用于部分发件箱
     /// 也有可能是用于通用发件
     /// </summary>
-    public class SenderEmailAddress : EmailAddress
+    public partial class SenderEmailAddress : EmailAddress
     {
         private static readonly ILog _logger = LogManager.GetLogger(typeof(SenderEmailAddress));
 
         #region 私有变量
         // 发件箱数据
         public SenderAccount SenderAccount { get; private set; }
-        public SenderCredentialSnapshot Credentials { get; }
+        public SenderCredentialSnapshot Credentials { get; private set; }
 
         /// <summary>
         /// 发送目录的 id
@@ -254,6 +254,10 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
         {
             lock (_stateLock)
             {
+                SenderAccount = data.SenderAccount;
+                Credentials = data.Credentials;
+                Email = data.Email;
+                Name = data.Name;
                 Type |= data.Type;
 
                 foreach (var targetId in data.GetSendingTargetsSnapshot())
@@ -395,6 +399,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
         public bool IsEligible(DateTimeOffset utcNow) =>
             !ShouldDispose
             && IsWorking
+            && RateBlockedUntilUtc <= utcNow
             && CooldownUntilUtc <= utcNow
             && QuotaBlockedUntilUtc <= utcNow;
 
@@ -402,7 +407,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.SenderAccounts
         /// 获取冷却或额度限制结束后的最早调度时间。
         /// </summary>
         public DateTimeOffset NextEligibleUtc =>
-            CooldownUntilUtc >= QuotaBlockedUntilUtc ? CooldownUntilUtc : QuotaBlockedUntilUtc;
+            new[] { CooldownUntilUtc, QuotaBlockedUntilUtc, RateBlockedUntilUtc }.Max();
 
         /// <summary>
         /// 将发件箱阻塞到下一个 UTC 自然日，并保留其组绑定供自动恢复。

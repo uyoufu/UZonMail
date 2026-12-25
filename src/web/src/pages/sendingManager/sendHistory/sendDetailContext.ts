@@ -17,7 +17,7 @@ export function useContextMenu() {
       label: t('sendDetail.resend'),
       tooltip: t('sendDetail.resendTooltip'),
       icon: ContextMenuIcon.send,
-      vif: (email) => email.status === SendingItemStatus.Failed,
+      vif: (email) => email.status === SendingItemStatus.Failed || email.status === SendingItemStatus.PartialSuccess,
       onClick: onResendEmail
     },
     {
@@ -25,7 +25,7 @@ export function useContextMenu() {
       label: t('sendDetail.viewEmail'),
       tooltip: t('sendDetail.viewEmailTooltip'),
       icon: ContextMenuIcon.visibility,
-      vif: (email) => email.status >= SendingItemStatus.Success,
+      vif: (email) => [SendingItemStatus.Success, SendingItemStatus.Read, SendingItemStatus.AwaitingConfirmation, SendingItemStatus.PartialSuccess].includes(email.status),
       onClick: onViewEmail
     }
   ])

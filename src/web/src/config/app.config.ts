@@ -15,7 +15,7 @@ export default {
     logger: {
       level: 'info'
     },
-    version: '0.24.4.0'
+    version: '0.25.0.0'
   },
 
   // 生产配置

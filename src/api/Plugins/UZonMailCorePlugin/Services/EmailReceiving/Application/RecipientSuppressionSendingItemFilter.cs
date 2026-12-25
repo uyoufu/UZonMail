@@ -11,21 +11,21 @@ public sealed class RecipientSuppressionSendingItemFilter(
     IRecipientSuppressionService suppressionService
 ) : ISendingItemFilter, IScopedService<ISendingItemFilter>
 {
-    public async Task<List<long>> GetInvalidSendingItemIds(List<SendingItem> sendingItems)
+    public async Task<IReadOnlyDictionary<string, RecipientDeliveryStatus>> CheckAsync(
+        long organizationId,
+        IReadOnlyCollection<string> emails,
+        CancellationToken cancellationToken
+    )
     {
-        List<long> invalidIds = [];
-        foreach (var organizationItems in sendingItems.GroupBy(x => x.OrganizationId))
-        {
-            var suppressedEmails = await suppressionService.GetSuppressedEmailsAsync(
-                organizationItems.Key,
-                organizationItems.SelectMany(x => x.Recipients).Select(x => x.Email)
-            );
-            invalidIds.AddRange(
-                organizationItems
-                    .Where(x => x.Recipients.Any(r => suppressedEmails.Contains(r.Email)))
-                    .Select(x => x.Id)
-            );
-        }
-        return invalidIds;
+        var blocked = await suppressionService.GetSuppressedEmailsAsync(
+            organizationId,
+            emails,
+            cancellationToken
+        );
+        return blocked.ToDictionary(
+            email => email,
+            _ => RecipientDeliveryStatus.Suppressed,
+            StringComparer.OrdinalIgnoreCase
+        );
     }
 }

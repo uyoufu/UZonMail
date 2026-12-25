@@ -7,8 +7,11 @@ using UzonMail.Utils.Web.Service;
 
 namespace UzonMail.CorePlugin.Services.SendCore.Sender.MsGraph;
 
-public interface IMsGraphClient : IEmailSendingClient
+public interface IMsGraphClient : ITransientService
 {
+    void InvalidateAccessToken() { }
+    Task<string> SendAsync(MimeKit.MimeMessage message, CancellationToken cancellationToken);
+
     Task AuthenticateAsync(
         SenderEmailAddress senderAccount,
         SqlContext db,
@@ -32,6 +35,13 @@ public sealed class MsGraphClientFactory(IServiceProvider serviceProvider)
         var oauth = senderAccount.Credentials.OAuth;
         var fingerprint =
             $"{senderAccount.Email}\n{oauth?.ClientId}\n{oauth?.RefreshToken}\n{oauth?.AuthorizedScopes}".MD5();
+        var key = new SenderAccountKey(senderAccount.UserId, senderAccount.Id);
+        foreach (
+            var stale in _clients.Keys.Where(x =>
+                x.SenderAccount == key && x.ProfileFingerprint != fingerprint
+            )
+        )
+            _clients.TryRemove(stale, out _);
         return _clients.GetOrAdd(
             new MsGraphClientKey(
                 new SenderAccountKey(senderAccount.UserId, senderAccount.Id),
@@ -40,7 +50,7 @@ public sealed class MsGraphClientFactory(IServiceProvider serviceProvider)
             _ =>
             {
                 var client = serviceProvider.GetRequiredService<MsGraphClient>();
-                client.SetParams(senderAccount.Email, 0);
+
                 return client;
             }
         );

@@ -34,9 +34,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.ResponsibilityChains
             }
             else
             {
-                _logger.Info(
-                    $"线程申请发件项成功，收件箱：{string.Join(",", currentAttempt.PreparedItem.Recipients.Select(x => x.Email))}"
-                );
+                _logger.Debug($"已领取发件项 {currentAttempt.Descriptor.Id}");
             }
 
             return HandlerResult.Success();

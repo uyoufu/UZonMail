@@ -15,7 +15,11 @@ namespace UzonMail.CorePlugin.Controllers.Emails
     /// 发件历史
     /// </summary>
     /// <param name="tokenService"></param>
-    public class SendingGroupController(SqlContext db, TokenService tokenService) : ControllerBaseV1
+    public class SendingGroupController(
+        SqlContext db,
+        TokenService tokenService,
+        Services.SendCore.Interfaces.ISendingGroupCommandService command
+    ) : ControllerBaseV1
     {
         /// <summary>
         /// 获取邮件模板数量
@@ -56,31 +60,11 @@ namespace UzonMail.CorePlugin.Controllers.Emails
             {
                 dbSet = dbSet.Where(x => x.Subjects.Contains(filter));
             }
-            dbSet = dbSet
-                .Include(x => x.Templates)
-                .Include(x => x.SenderAccounts)
-                .Select(x => new SendingGroup()
-                {
-                    Id = x.Id,
-                    ObjectId = x.ObjectId,
-                    Subjects = x.Subjects,
-                    SendingType = x.SendingType,
-                    Status = x.Status,
-                    StatusReason = x.StatusReason,
-                    ResumeAtUtc = x.ResumeAtUtc,
-                    Templates = x.Templates,
-                    SenderAccounts = x.SenderAccounts,
-                    SenderAccountCount = x.SenderAccountCount,
-                    RecipientCount = x.RecipientCount,
-                    SuccessCount = x.SuccessCount,
-                    SentCount = x.SentCount,
-                    CreateDate = x.CreateDate,
-                    TotalCount = x.TotalCount,
-                    ScheduleDate = x.ScheduleDate,
-                });
-
-            var results = await dbSet.Page(pagination).ToListAsync();
-            return results.Select(x => new SendingHistoryResult(x)).ToList().ToSuccessResponse();
+            var results = await SendingGroupReadQuery
+                .Query(db, dbSet)
+                .Page(pagination)
+                .ToListAsync();
+            return results.ToSuccessResponse();
         }
 
         /// <summary>
@@ -91,15 +75,17 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         public async Task<ResponseResult<List<RunningSendingGroupResult>>> GetRunningSendingGroups()
         {
             var userId = tokenService.GetUserSqlId();
-            var results = await db
-                .SendingGroups.Where(x =>
+            var groups = db
+                .SendingGroups.AsNoTracking()
+                .Where(x =>
                     x.UserId == userId
+                    && !x.IsDeleted
                     && (
                         x.Status == SendingGroupStatus.Sending
                         || x.Status == SendingGroupStatus.WaitingForQuotaReset
                     )
-                )
-                .ToListAsync();
+                );
+            var results = await SendingGroupReadQuery.Query(db, groups).ToListAsync();
             return results.ConvertAll(x => new RunningSendingGroupResult(x)).ToSuccessResponse();
         }
 
@@ -130,9 +116,10 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         )
         {
             var userId = tokenService.GetUserSqlId();
-            var result = await db.SendingGroups.FirstOrDefaultAsync(x =>
-                x.Id == sendingGroupId && x.UserId == userId
-            );
+            var groups = db
+                .SendingGroups.AsNoTracking()
+                .Where(x => x.Id == sendingGroupId && x.UserId == userId && !x.IsDeleted);
+            var result = await SendingGroupReadQuery.Query(db, groups).SingleOrDefaultAsync();
             if (result == null)
                 return new ErrorResponse<SendingGroupStatusInfo>("邮箱组不存在");
             return new SendingGroupStatusInfo(result).ToSuccessResponse();
@@ -174,6 +161,12 @@ namespace UzonMail.CorePlugin.Controllers.Emails
         )
         {
             var userId = tokenService.GetUserSqlId();
+            var selected = await db
+                .SendingGroups.AsNoTracking()
+                .Where(x => x.UserId == userId && sendingGroupIds.Contains(x.Id))
+                .ToListAsync();
+            foreach (var group in selected)
+                await command.RemoveSendingGroupTask(group, "删除发件组");
             await db
                 .SendingGroups.Where(x => x.UserId == userId)
                 .Where(x => sendingGroupIds.Contains(x.Id))

@@ -48,8 +48,13 @@ export interface IUnsubscribeEmail {
  * @param token
  * @returns
  */
-export function unsubscribe (token: string) {
+export function getUnsubscribeTarget(token: string) {
+  return httpClientPro.get<{ requiresEmail: boolean }>('/unsubscribe/token-payloads', { params: { token } })
+}
+
+export function unsubscribe (token: string, email?: string) {
   return httpClientPro.post<boolean>('/unsubscribe', {
+    data: { email },
     params: {
       token
     }

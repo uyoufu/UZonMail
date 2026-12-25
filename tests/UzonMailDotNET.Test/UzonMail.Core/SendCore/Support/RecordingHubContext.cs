@@ -70,6 +70,7 @@ internal sealed class RecordingHubContext : IHubContext<UzonMailHub, IUzonMailCl
 internal sealed class RecordingUzonMailClient : IUzonMailClient
 {
     internal List<SendingGroupProgressArg> GroupProgressMessages { get; } = [];
+    internal Func<SendingGroupProgressArg, Task>? OnGroupProgress { get; set; }
 
     internal List<SendingItemStatusChangedArg> ItemStatusMessages { get; } = [];
 
@@ -86,7 +87,7 @@ internal sealed class RecordingUzonMailClient : IUzonMailClient
     public Task SendingGroupProgressChanged(SendingGroupProgressArg arg)
     {
         GroupProgressMessages.Add(arg);
-        return Task.CompletedTask;
+        return OnGroupProgress?.Invoke(arg) ?? Task.CompletedTask;
     }
 
     public Task SendingItemStatusChanged(SendingItemStatusChangedArg arg)

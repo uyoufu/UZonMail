@@ -25,6 +25,8 @@ namespace UzonMail.CorePlugin.Services.SendCore.Contexts
 
         public IServiceProvider Provider => provider;
 
+        public CancellationToken CancellationToken { get; set; }
+
         /// <summary>
         /// 获取 SignalR 客户端
         /// </summary>
@@ -64,7 +66,10 @@ namespace UzonMail.CorePlugin.Services.SendCore.Contexts
         /// <summary>当前发件箱退出运行池后的处理结果。</summary>
         public SenderAccountRetirementResult? SenderAccountRetirement { get; set; }
 
-        private bool ExitWorkerRequested { get; set; }
+        internal UzonMail.DB.SQL.Core.EmailSending.SendingSubmission? Submission { get; set; }
+        internal bool ResultPersisted { get; set; }
+        internal RecipientBatch? Batch { get; set; }
+        internal SendLease? AcquiredLease { get; set; }
         #endregion
 
         #endregion
@@ -85,21 +90,6 @@ namespace UzonMail.CorePlugin.Services.SendCore.Contexts
             return HandleResults.Any(result => result.HandlerStatus == HandlerStatus.Failed);
         }
 
-        /// <summary>
-        /// 是否有需要退出任务的处理器
-        /// </summary>
-        /// <returns></returns>
-        public bool ShouldExitTask()
-        {
-            return ExitWorkerRequested
-                || HandleResults.Any(result => result.ChainStatus == ChainStatus.ShouldExitTask);
-        }
-
-        /// <summary>要求当前发送 Worker 在本轮管线结束后退出。</summary>
-        public void RequestWorkerExit()
-        {
-            ExitWorkerRequested = true;
-        }
         #endregion
     }
 }

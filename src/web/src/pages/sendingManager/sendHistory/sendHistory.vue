@@ -30,7 +30,9 @@
             }) }}
           </q-tooltip>
         </StatusChip>
-        <LinearProgress class="full-width" v-else :value="props.row.progress" :width="60"></LinearProgress>
+        <div v-if="props.row.partialSuccessCount">{{ t('sendDetail.partial') }} {{ props.row.partialSuccessCount }}</div>
+        <div v-if="props.row.awaitingConfirmationCount">{{ t('sendDetail.confirmation') }} {{ props.row.awaitingConfirmationCount }}</div>
+        <LinearProgress class="full-width" v-if="props.value === 'Sending'" :value="props.row.progress" :width="60"></LinearProgress>
       </q-td>
     </template>
 
@@ -60,11 +62,7 @@ import type { ISendingGroupHistory, ISendingGroupInfo } from 'src/api/sendingGro
 import { getSendingGroupsCount, getEmailTemplatesData, sendingGroupStatusNames, SendingGroupStatus, SendingGroupType } from 'src/api/sendingGroup'
 
 const { indexColumn, QTableIndex } = useQTableIndex()
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function formatSuccessPercent(success: number, row: Record<string, any>) {
-  if (!row.totalCount) return '0%'
-  return ((success / row.totalCount) * 100).toFixed(0) + '%'
-}
+import { formatSuccessRate, getSendingProgress } from './sendingStatistics'
 const columns = computed<QTableColumn[]>(() => [
   indexColumn,
   {
@@ -137,7 +135,7 @@ const columns = computed<QTableColumn[]>(() => [
     align: 'left',
     field: 'successCount',
     sortable: false,
-    format: formatSuccessPercent
+    format: formatSuccessRate
   },
   {
     name: 'createDate',
@@ -169,7 +167,7 @@ async function getRowsNumberCount(filterObj: TTableFilterObject) {
 
 async function onRequest(filterObj: TTableFilterObject, pagination: IRequestPagination) {
   const { data } = await getEmailTemplatesData(filterObj.filter, pagination)
-  return data || []
+  return (data || []).map(row => ({ ...row, progress: getSendingProgress(row.sentCount, row.totalCount) }))
 }
 
 const { pagination, rows, filter, onTableRequest, loading,
@@ -201,6 +199,7 @@ function onSendingGroupProgressChanged(arg: ISendingGroupProgressArg) {
   const row = rows.value.find(r => r.id === arg.sendingGroupId)
   if (!row) return
 
+  row.totalCount = arg.total
   row.successCount = arg.successCount
   row.sentCount = arg.sentCount
   row.status = arg.status
@@ -213,7 +212,7 @@ function onSendingGroupProgressChanged(arg: ISendingGroupProgressArg) {
   }
 
   // 更新进度
-  row.progress = arg.current * 1.0 / arg.total
+  row.progress = getSendingProgress(arg.sentCount, arg.total)
 }
 subscribeOne(UzonMailClientMethods.sendingGroupProgressChanged, onSendingGroupProgressChanged)
 </script>

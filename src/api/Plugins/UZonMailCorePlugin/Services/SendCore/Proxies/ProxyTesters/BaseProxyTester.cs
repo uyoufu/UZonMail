@@ -52,7 +52,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.ProxyTesters
             if (!Enable)
                 return Result<string?>.Fail("IP 查询接口不可用");
 
-            var response = await GetHttpRequestWithoutProxy()
+            using var response = await GetHttpRequestWithoutProxy()
                 .WithTimeout(_timeout)
                 .WithProxy(proxyUrl)
                 .SendAsync();
@@ -60,9 +60,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.ProxyTesters
             // 未查找成功
             if (!response.IsSuccessStatusCode)
             {
-                _logger.Debug(
-                    $"动态代理 {proxyUrl} 检测失败,{response.StatusCode}: {response.ReasonPhrase}"
-                );
+                _logger.Debug($"代理检测失败 {response.StatusCode}");
                 return Result<string?>.Fail(string.Empty);
             }
 
@@ -96,7 +94,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.ProxyTesters
             {
                 _lastValidateTime = DateTime.UtcNow;
 
-                var response = await GetHttpRequestWithoutProxy()
+                using var response = await GetHttpRequestWithoutProxy()
                     .WithHttpClient(_httpClient)
                     .SendAsync();
                 if (!response.IsSuccessStatusCode)
@@ -118,7 +116,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Proxies.ProxyTesters
             catch (Exception ex)
             {
                 _logger.Warn("代理检测接口验证失败");
-                _logger.Warn(ex);
+                _logger.Warn(ex.GetType().Name);
                 Enable = false;
                 return false;
             }

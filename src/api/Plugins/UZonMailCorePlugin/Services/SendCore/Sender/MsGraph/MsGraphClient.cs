@@ -1,13 +1,13 @@
-using System.Net;
 using System.Security.Authentication;
 using log4net;
-using MailKit.Net.Proxy;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
 using Newtonsoft.Json.Linq;
 using UzonMail.CorePlugin.Services.Config;
 using UzonMail.CorePlugin.Services.Credentials;
+using UzonMail.CorePlugin.Services.SendCore.Domain;
 using UzonMail.CorePlugin.Services.SendCore.SenderAccounts;
+using UzonMail.CorePlugin.Services.SendCore.Transport.Failures;
 using UzonMail.DB.SQL;
 using UzonMail.DB.SQL.Core.Emails;
 using UzonMail.Utils.Json;
@@ -20,20 +20,17 @@ namespace UzonMail.CorePlugin.Services.SendCore.Sender.MsGraph;
 public sealed class MsGraphClient(
     ICredentialProtector credentialProtector,
     DebugConfig debugConfig,
-    HttpClient httpClient
+    IHttpClientFactory httpClientFactory
 ) : IMsGraphClient
 {
+    private readonly HttpClient httpClient = httpClientFactory.CreateClient(nameof(MsGraphClient));
+    private int _consecutiveThrottles;
     private static readonly ILog Logger = LogManager.GetLogger(typeof(MsGraphClient));
     private AuthenticationResult2? _authenticationResult;
     private string _authenticationFingerprint = string.Empty;
-    private string _email = string.Empty;
-
-    public IProxyClient? ProxyClient { get; set; }
-
-    public void SetParams(string email, int cooldownMilliseconds)
-    {
-        _email = email;
-    }
+    private readonly SemaphoreSlim _refresh = new(1, 1);
+    private OAuthCredentialSnapshot? _latest;
+    private bool _forceRefresh;
 
     public async Task AuthenticateAsync(
         SenderEmailAddress senderAccount,
@@ -41,7 +38,24 @@ public sealed class MsGraphClient(
         CancellationToken cancellationToken = default
     )
     {
-        var oauth = senderAccount.Credentials.OAuth;
+        await _refresh.WaitAsync(cancellationToken);
+        try
+        {
+            await AuthenticateCoreAsync(senderAccount, db, cancellationToken);
+        }
+        finally
+        {
+            _refresh.Release();
+        }
+    }
+
+    private async Task AuthenticateCoreAsync(
+        SenderEmailAddress senderAccount,
+        SqlContext db,
+        CancellationToken cancellationToken
+    )
+    {
+        var oauth = _latest ?? senderAccount.Credentials.OAuth;
         if (oauth is not { Provider: OAuthProvider.Microsoft })
             throw new AuthenticationException("Microsoft Graph 发件账户缺少 Microsoft OAuth 凭据。");
         if (string.IsNullOrWhiteSpace(oauth.ClientId))
@@ -59,7 +73,8 @@ public sealed class MsGraphClient(
 
         _authenticationFingerprint = fingerprint;
         if (
-            !string.IsNullOrWhiteSpace(oauth.AccessToken)
+            !_forceRefresh
+            && !string.IsNullOrWhiteSpace(oauth.AccessToken)
             && oauth.AccessTokenExpiresAtUtc > DateTime.UtcNow.AddMinutes(1)
         )
         {
@@ -73,8 +88,18 @@ public sealed class MsGraphClient(
         }
 
         var result = await RefreshAccessTokenAsync(oauth, cancellationToken);
-        _authenticationResult = result;
         await PersistTokensAsync(db, oauth, result, cancellationToken);
+        _forceRefresh = false;
+        _authenticationResult = result;
+        _latest = oauth with
+        {
+            RefreshToken = string.IsNullOrWhiteSpace(result.RefreshToken)
+                ? oauth.RefreshToken
+                : result.RefreshToken,
+            AccessToken = result.AccessToken,
+            AccessTokenExpiresAtUtc = result.ExpireAt
+        };
+        _authenticationFingerprint = $"{_latest.ClientId}\n{_latest.RefreshToken}";
     }
 
     private async Task<AuthenticationResult2> RefreshAccessTokenAsync(
@@ -98,18 +123,27 @@ public sealed class MsGraphClient(
             new FormUrlEncodedContent(form),
             cancellationToken
         );
-        var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var message = TryReadOAuthError(responseContent) ?? response.ReasonPhrase ?? "未知错误";
-            Logger.Warn($"Microsoft Graph OAuth 刷新失败: {response.StatusCode} {message}");
-            throw new AuthenticationException(message);
+            var failure = await GraphFailureClassifier.ReadAsync(
+                response,
+                true,
+                cancellationToken,
+                _consecutiveThrottles
+            );
+            _consecutiveThrottles =
+                failure.ProtocolStatusCode == 429 ? Math.Min(6, _consecutiveThrottles + 1) : 0;
+            throw new GraphFailureException(failure);
         }
-
+        var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
         var result = responseContent.JsonTo<AuthenticationResult2>();
         if (result == null || string.IsNullOrWhiteSpace(result.AccessToken))
             throw new AuthenticationException("Microsoft Graph OAuth 响应缺少访问令牌。");
-        if (!result.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("Mail.Send"))
+        if (
+            !result
+                .Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Contains("Mail.Send", StringComparer.OrdinalIgnoreCase)
+        )
             throw new AuthenticationException("Microsoft Graph 授权缺少 Mail.Send 权限。");
         return result;
     }
@@ -121,10 +155,9 @@ public sealed class MsGraphClient(
         CancellationToken cancellationToken
     )
     {
-        var credential = await db.EmailAccountOAuthCredentials.FirstOrDefaultAsync(
-            x => x.Id == oauth.CredentialId,
-            cancellationToken
-        );
+        var credential = await db
+            .EmailAccountOAuthCredentials.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == oauth.CredentialId, cancellationToken);
         if (credential == null)
             throw new AuthenticationException("Microsoft Graph OAuth 凭据不存在。");
 
@@ -150,22 +183,67 @@ public sealed class MsGraphClient(
         else
             credential.EncryptedClientSecret = null;
 
-        await db.SaveChangesAsync(cancellationToken);
+        var current = await db
+            .EmailAccountOAuthCredentials.AsNoTracking()
+            .Where(x => x.Id == oauth.CredentialId)
+            .Select(x => new
+            {
+                x.EncryptedRefreshToken,
+                x.CredentialUpdatedAtUtc,
+                x.EncryptionKeyVersion
+            })
+            .SingleAsync(cancellationToken);
+        if (
+            string.IsNullOrEmpty(current.EncryptedRefreshToken)
+            || credentialProtector.Unprotect(
+                current.EncryptedRefreshToken,
+                current.EncryptionKeyVersion
+            ) != oauth.RefreshToken
+        )
+            throw new GraphFailureException(
+                TransportResult.Failure(SendFailureKind.Transient, "授权已更新，请重新读取凭据")
+            );
+        var saved = await db
+            .EmailAccountOAuthCredentials.Where(x =>
+                x.Id == oauth.CredentialId
+                && x.CredentialUpdatedAtUtc == current.CredentialUpdatedAtUtc
+                && x.EncryptedRefreshToken == current.EncryptedRefreshToken
+            )
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.EncryptedAccessToken, credential.EncryptedAccessToken)
+                        .SetProperty(x => x.EncryptedRefreshToken, credential.EncryptedRefreshToken)
+                        .SetProperty(x => x.EncryptedClientSecret, credential.EncryptedClientSecret)
+                        .SetProperty(x => x.EncryptionKeyVersion, credential.EncryptionKeyVersion)
+                        .SetProperty(
+                            x => x.AccessTokenExpiresAtUtc,
+                            credential.AccessTokenExpiresAtUtc
+                        )
+                        .SetProperty(
+                            x => x.CredentialUpdatedAtUtc,
+                            credential.CredentialUpdatedAtUtc
+                        )
+                        .SetProperty(x => x.AuthorizedScopes, credential.AuthorizedScopes),
+                cancellationToken
+            );
+        if (saved != 1)
+            throw new GraphFailureException(
+                TransportResult.Failure(SendFailureKind.Transient, "授权更新冲突")
+            );
     }
 
-    private static string? TryReadOAuthError(string responseContent)
+    public void InvalidateAccessToken()
     {
-        try
-        {
-            return JObject.Parse(responseContent).Value<string>("error_description");
-        }
-        catch
-        {
-            return null;
-        }
+        _authenticationResult = null;
+        if (_latest != null)
+            _latest = _latest with { AccessToken = null };
+        _forceRefresh = true;
     }
 
-    public async Task<string> SendAsync(MimeMessage mimeMessage)
+    public async Task<string> SendAsync(
+        MimeMessage mimeMessage,
+        CancellationToken cancellationToken
+    )
     {
         if (debugConfig.PreventSending)
             return "调试模式中已阻止真实发件";
@@ -173,20 +251,24 @@ public sealed class MsGraphClient(
         var accessToken =
             _authenticationResult?.AccessToken
             ?? throw new AuthenticationException("发送邮件前必须先完成 OAuth2 验证。");
-        var request = new MsGraphSendMailRequest()
+        using var request = new MsGraphSendMailRequest()
             .WithAccessToken(accessToken)
             .WithMimeMessage(mimeMessage)
             .WithUrl("https://graph.microsoft.com/v1.0/me/sendMail")
             .WithHttpClient(httpClient);
-        using var response = await request.SendAsync();
-        if (response.StatusCode == HttpStatusCode.Accepted)
+        request.BuildUri();
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        var outcome = await GraphFailureClassifier.ReadAsync(
+            response,
+            false,
+            cancellationToken,
+            _consecutiveThrottles
+        );
+        _consecutiveThrottles =
+            outcome.ProtocolStatusCode == 429 ? Math.Min(6, _consecutiveThrottles + 1) : 0;
+        if (outcome.IsSuccess)
             return string.Empty;
 
-        Logger.Warn($"Microsoft Graph 发件失败: {_email} {response.StatusCode}");
-        throw new HttpRequestException(
-            $"Microsoft Graph 发件失败：{response.ReasonPhrase}",
-            null,
-            response.StatusCode
-        );
+        throw new GraphFailureException(outcome);
     }
 }

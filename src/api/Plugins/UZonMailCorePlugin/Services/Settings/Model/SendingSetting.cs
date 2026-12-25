@@ -105,7 +105,7 @@ namespace UzonMail.CorePlugin.Services.Settings.Model
             var maxRetryCount = GetIntValue(nameof(MaxRetryCount), 3);
             MaxRetryCount = maxRetryCount < 0 ? 3 : maxRetryCount;
             ChangeIpAfterEmailCount = GetIntValue(nameof(ChangeIpAfterEmailCount), 0);
-            MaxCountPerIPDomainHour = GetIntValue(nameof(MaxCountPerIPDomainHour), 1200);
+            MaxCountPerIPDomainHour = GetIntValue(nameof(MaxCountPerIPDomainHour), 0);
             AllowDuplicateSending = GetBoolValue(nameof(AllowDuplicateSending), false);
         }
     }

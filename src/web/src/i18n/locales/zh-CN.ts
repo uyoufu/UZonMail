@@ -494,7 +494,7 @@ export default {
       maxSendPerIpDomainHour: '最大发件数/IP/域名/小时',
       maxSendPerIpDomainHourTooltip: '每个发件域名在当前 IP 下的每小时最大发件数',
       maxSendPerProxySenderAccount: '单个代理/发件账户最大发件数',
-      maxSendPerProxySenderAccountTooltip: '设置单个代理与发件账户组合的最大发件总数',
+      maxSendPerProxySenderAccountTooltip: '每个发件箱达到尝试次数后优先更换出口，只有一个出口时重新连接。',
       mergedRecipientsRecommendation: '该值不宜过大，一般 20 左右，太大会导致发送失败',
       mergedRecipientsTooltip: '设置多个收件人合并在一起的发件数量',
       minimumRecipientCooldown: '最短收件间隔（单位：小时）',
@@ -519,6 +519,7 @@ export default {
       save: '保存',
       saveSettings: '保存设置',
       saveSuccess: '保存成功',
+      sendingLimitHierarchy: '系统限制全实例，组织限制本组织合计，用户限制自己，三层同时生效。0 仅关闭当前层，仍受上级限制。IP/域名上限按出口与发件域名组合平滑执行。',
       sendSettings: '发件设置',
       sendSettingsCaption: '设置发件间隔、最大发件量等',
       separateEmailsWithComma: '有多个收信地址时，使用英文逗号分隔',
@@ -1018,6 +1019,24 @@ export default {
     variableManagement: '变量管理'
   },
   sendDetail: {
+    partial: '部分成功',
+    confirmation: '待确认',
+    accept: '确认已受理',
+    resendRisk: '重发可能导致 {addresses} 重复收件，继续吗？',
+    delivery: {
+      Legacy: '历史结果',
+      Pending: '待发',
+      Submitting: '提交中',
+      Accepted: '已受理',
+      TemporaryFailure: '等待重试',
+      Rejected: '已拒绝',
+      Suppressed: '已停发',
+      Unsubscribed: '已退订',
+      Cancelled: '已取消',
+      AwaitingConfirmation: '待确认',
+      Simulated: '模拟发送',
+      Failed: '失败'
+    },
     all: '全部',
     attachments: '附件',
     back: '返回到历史发件',
@@ -1183,6 +1202,7 @@ export default {
     deviceId: '设备 ID'
   },
   unsubscribePage: {
+    email: '你的邮箱地址',
     previewTitle: '退订页预览',
     unsubscribe: '取消订阅',
     unsubscribed: '已取消订阅'

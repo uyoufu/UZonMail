@@ -38,6 +38,12 @@ namespace UzonMail.CorePlugin.Services.SendCore.Sender.MsGraph
             protected override async Task SerializeToStreamAsync(
                 Stream stream,
                 TransportContext? context
+            ) => await SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+            protected override async Task SerializeToStreamAsync(
+                Stream stream,
+                TransportContext? context,
+                CancellationToken cancellationToken
             )
             {
                 using var transform = new ToBase64Transform();
@@ -47,7 +53,7 @@ namespace UzonMail.CorePlugin.Services.SendCore.Sender.MsGraph
                     CryptoStreamMode.Write,
                     leaveOpen: true
                 );
-                await _message.WriteToAsync(encoded);
+                await _message.WriteToAsync(encoded, cancellationToken);
                 encoded.FlushFinalBlock();
             }
 

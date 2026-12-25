@@ -16,7 +16,7 @@ namespace UzonMailDotNET.Test.UzonMail.Core.SendCore;
 public sealed class SendingItemsBuilderRecipientValidationStatusTests
 {
     [TestMethod]
-    public async Task GenerateAndSave_ExcludesAddressInvalidatedByAnotherUserInOrganization()
+    public async Task GenerateAndSave_RecordsAddressInvalidatedByAnotherUserInOrganization()
     {
         await using var testDatabase = await SqliteTestDatabase.CreateAsync();
         var organization = new Department
@@ -110,9 +110,15 @@ public sealed class SendingItemsBuilderRecipientValidationStatusTests
         );
         var sendingItems = await builder.GenerateAndSave();
 
-        Assert.HasCount(1, sendingItems);
-        Assert.AreEqual("valid@example.com", sendingItems[0].Recipients[0].Email);
-        Assert.AreEqual(1, await testDatabase.Db.SendingItems.CountAsync());
+        Assert.HasCount(2, sendingItems);
+        var valid = sendingItems.Single(x => x.Recipients[0].Email == "valid@example.com");
+        Assert.AreEqual(SendingItemStatus.Created, valid.Status);
+        var invalid = sendingItems.Single(x => x.Recipients[0].Email == "shared@example.com");
+        Assert.AreEqual(SendingItemStatus.Invalid, invalid.Status);
+        var row = await testDatabase.Db.SendingItemRecipients.SingleAsync(x =>
+            x.SendingItemId == invalid.Id
+        );
+        Assert.AreEqual(RecipientDeliveryStatus.Suppressed, row.DeliveryStatus);
     }
 
     [TestMethod]

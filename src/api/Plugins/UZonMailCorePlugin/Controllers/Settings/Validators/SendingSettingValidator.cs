@@ -22,7 +22,7 @@ namespace UzonMail.CorePlugin.Controllers.Settings.Validators
                 .WithMessage("最大发件时间间隔不能小于0");
 
             RuleFor(x => x.MaxSenderAccountCooldownSecond)
-                .GreaterThan(x => x.MinSenderAccountCooldownSecond)
+                .GreaterThanOrEqualTo(x => x.MinSenderAccountCooldownSecond)
                 .WithMessage("最大发件箱冷却时间不能小于最小发件箱冷却时间");
         }
     }

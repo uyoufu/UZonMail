@@ -1,18 +1,14 @@
 using UzonMail.DB.SQL.Core.EmailSending;
+using UzonMail.Utils.Web.Service;
 
-namespace UzonMail.CorePlugin.Services.SendCore.Interfaces
+namespace UzonMail.CorePlugin.Services.SendCore.Interfaces;
+
+/// <summary>按组织批量检查候选地址，返回排除原因，写回由发件流程负责。</summary>
+public interface ISendingItemFilter : IScopedService<ISendingItemFilter>
 {
-    /// <summary>
-    /// 自定义收件箱过滤器
-    /// 每个插件可以将自己的过滤器实现注册到该接口，该接口会自动调用
-    /// </summary>
-    public interface ISendingItemFilter
-    {
-        /// <summary>
-        /// 获取无效的发送项 id
-        /// </summary>
-        /// <param name="sendingItems"></param>
-        /// <returns></returns>
-        Task<List<long>> GetInvalidSendingItemIds(List<SendingItem> sendingItems);
-    }
+    Task<IReadOnlyDictionary<string, RecipientDeliveryStatus>> CheckAsync(
+        long organizationId,
+        IReadOnlyCollection<string> emails,
+        CancellationToken cancellationToken
+    );
 }
